@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -106,21 +107,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       appBar: AppBar(
         title: const Text('Profiller'),
         actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Daha fazla',
-            onSelected: (value) {
-              if (value == 'about') _openAbout(context);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'about',
-                child: ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('Hakkında'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
+          TextButton.icon(
+            onPressed: () => _openAbout(context),
+            icon: const Icon(Icons.info_outline),
+            label: const Text('Hakkında'),
           ),
         ],
       ),
@@ -234,21 +224,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: Text(widget.profile.name),
         actions: [
-          PopupMenuButton<String>(
-            tooltip: 'Daha fazla',
-            onSelected: (value) {
-              if (value == 'about') _openAbout(context);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'about',
-                child: ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('Hakkında'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
+          TextButton.icon(
+            onPressed: () => _openAbout(context),
+            icon: const Icon(Icons.info_outline),
+            label: const Text('Hakkında'),
           ),
           IconButton(
             tooltip: 'Profili değiştir',
@@ -285,8 +264,21 @@ void _openAbout(BuildContext context) {
   );
 }
 
-class AboutScreen extends StatelessWidget {
+class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
+
+  @override
+  State<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends State<AboutScreen> {
+  late final Future<PackageInfo> _packageInfo;
+
+  @override
+  void initState() {
+    super.initState();
+    _packageInfo = PackageInfo.fromPlatform();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -301,17 +293,24 @@ class AboutScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CircleAvatar(
-                  radius: 54,
-                  backgroundColor: colors.primaryContainer,
-                  child: ClipOval(
-                    child: Image.asset(
-                      'assets/fitness_logo.png',
-                      width: 92,
-                      height: 92,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
+                // CircleAvatar(
+                //   radius: 54,
+                //   backgroundColor: colors.primaryContainer,
+                //   child: ClipOval(
+                //     child: Image.asset(
+                //       'assets/fitness_logo.png',
+                //       width: 92,
+                //       height: 92,
+                //       fit: BoxFit.contain,
+                //     ),
+                //   ),
+                // ),
+
+                Image.asset(
+                  'assets/fitness_logo.png',
+                  width: 92,
+                  height: 92,
+                  fit: BoxFit.contain,
                 ),
                 const SizedBox(height: 20),
                 Text(
@@ -319,6 +318,24 @@ class AboutScreen extends StatelessWidget {
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
+                ),
+                const SizedBox(height: 8),
+                FutureBuilder<PackageInfo>(
+                  future: _packageInfo,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return const Text('Sürüm bilgisi alınamadı.');
+                    }
+                    if (!snapshot.hasData) {
+                      return const SizedBox(height: 20);
+                    }
+                    return Text(
+                      'V${snapshot.data!.version}',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -357,6 +374,15 @@ class AboutScreen extends StatelessWidget {
                             label: const Text('GitHub Sponsors’ta destek ol'),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _openGithubProject(context),
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('GitHub projesini görüntüle'),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -377,6 +403,21 @@ Future<void> _openSponsors(BuildContext context) async {
       mode: LaunchMode.externalApplication,
     );
     if (!opened) throw StateError('GitHub Sponsors bağlantısı açılamadı.');
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Bağlantı açılamadı: $error')));
+  }
+}
+
+Future<void> _openGithubProject(BuildContext context) async {
+  try {
+    final opened = await launchUrl(
+      Uri.parse('https://github.com/kyavuz/fitness_tracker'),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened) throw StateError('GitHub proje bağlantısı açılamadı.');
   } catch (error) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(
