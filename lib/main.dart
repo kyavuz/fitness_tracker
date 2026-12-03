@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'database.dart';
 import 'progression.dart';
@@ -102,7 +103,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final db = ref.watch(databaseProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Profiller')),
+      appBar: AppBar(
+        title: const Text('Profiller'),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Daha fazla',
+            onSelected: (value) {
+              if (value == 'about') _openAbout(context);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'about',
+                child: ListTile(
+                  leading: Icon(Icons.info_outline),
+                  title: Text('Hakkında'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       body: StreamBuilder<List<Profile>>(
         stream: db.select(db.profiles).watch(),
         builder: (context, snapshot) {
@@ -213,6 +234,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: Text(widget.profile.name),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Daha fazla',
+            onSelected: (value) {
+              if (value == 'about') _openAbout(context);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'about',
+                child: ListTile(
+                  leading: Icon(Icons.info_outline),
+                  title: Text('Hakkında'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: 'Profili değiştir',
             icon: const Icon(Icons.switch_account),
@@ -238,6 +275,113 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
     );
+  }
+}
+
+void _openAbout(BuildContext context) {
+  Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
+  );
+}
+
+class AboutScreen extends StatelessWidget {
+  const AboutScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Hakkında')),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 54,
+                  backgroundColor: colors.primaryContainer,
+                  child: ClipOval(
+                    child: Image.asset(
+                      'assets/fitness_logo.png',
+                      width: 92,
+                      height: 92,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Fitness Tracker',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Antrenmanlarını planla, gelişimini takip et ve yedeklerini güvenle sakla.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+                const SizedBox(height: 28),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.favorite,
+                          color: Colors.pinkAccent,
+                          size: 32,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Projeyi destekle',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'İstersen GitHub Sponsors üzerinden tek seferlik veya aylık bağış yaparak projeyi destekleyebilirsin.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: () => _openSponsors(context),
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('GitHub Sponsors’ta destek ol'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _openSponsors(BuildContext context) async {
+  try {
+    final opened = await launchUrl(
+      Uri.parse('https://github.com/sponsors/kyavuz'),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened) throw StateError('GitHub Sponsors bağlantısı açılamadı.');
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Bağlantı açılamadı: $error')));
   }
 }
 
