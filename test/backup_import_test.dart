@@ -16,6 +16,7 @@ void main() {
     expect(parsed.data.sessions, hasLength(1));
     expect(parsed.data.setLogs, hasLength(1));
     expect(parsed.data.measurements, hasLength(1));
+    expect(parsed.data.exerciseNotes.single.comment, 'Keep back straight');
     expect(parsed.data.sessions.single.snapshotJson, '{"workoutWeek":2}');
     expect(parsed.data.setLogs.single.ruleSnapshotJson, '{"setCount":1}');
     expect(parsed.warnings, isEmpty);
@@ -26,6 +27,7 @@ void main() {
 
     expect(parsed, isNotNull);
     expect(parsed!.data.sessions, hasLength(1));
+    expect(parsed.data.exerciseNotes, isEmpty);
     expect(parsed.data.setLogs.single.ruleSnapshotJson, '{}');
     expect(parsed.warnings, isNotEmpty);
   });
@@ -63,7 +65,7 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     excel['Settings'].appendRow([TextCellValue('key'), TextCellValue('value')]);
     excel['Settings'].appendRow([
       TextCellValue('format_version'),
-      IntCellValue(2),
+      IntCellValue(3),
     ]);
   }
 
@@ -135,6 +137,19 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     TextCellValue('2026-12-01T10:45:00.000'),
     if (!oldLayout) TextCellValue('{"workoutWeek":2}'),
   ]);
+
+  if (!oldLayout) {
+    excel['Exercise Comments'].appendRow([
+      TextCellValue('session_id'),
+      TextCellValue('exercise_id'),
+      TextCellValue('comment'),
+    ]);
+    excel['Exercise Comments'].appendRow([
+      IntCellValue(30),
+      IntCellValue(20),
+      TextCellValue('Keep back straight'),
+    ]);
+  }
 
   excel['Set Details'].appendRow([
     TextCellValue('session_id'),

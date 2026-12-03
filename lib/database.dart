@@ -60,6 +60,20 @@ class Sessions extends Table {
   TextColumn get snapshotJson => text().withDefault(const Constant('{}'))();
 }
 
+@TableIndex(
+  name: 'session_exercise_notes_unique',
+  columns: {#sessionId, #exerciseId},
+  unique: true,
+)
+class SessionExerciseNotes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get sessionId =>
+      integer().references(Sessions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get exerciseId =>
+      integer().references(Exercises, #id, onDelete: KeyAction.cascade)();
+  TextColumn get comment => text()();
+}
+
 class SetLogs extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get sessionId =>
@@ -133,6 +147,18 @@ class BackupWorkoutExercise {
   });
 }
 
+class BackupSessionExerciseNote {
+  final int sourceSessionId;
+  final int sourceExerciseId;
+  final String comment;
+
+  const BackupSessionExerciseNote({
+    required this.sourceSessionId,
+    required this.sourceExerciseId,
+    required this.comment,
+  });
+}
+
 class BackupSession {
   final int sourceId;
   final int sourceWorkoutId;
@@ -185,6 +211,7 @@ class ProfileBackupData {
   final List<BackupWorkoutExercise> workoutExercises;
   final List<BackupSession> sessions;
   final List<BackupSetLog> setLogs;
+  final List<BackupSessionExerciseNote> exerciseNotes;
   final List<BackupMeasurement> measurements;
 
   const ProfileBackupData({
@@ -194,6 +221,7 @@ class ProfileBackupData {
     required this.workoutExercises,
     required this.sessions,
     required this.setLogs,
+    this.exerciseNotes = const [],
     required this.measurements,
   });
 }
@@ -206,6 +234,7 @@ class ProfileBackupData {
     WorkoutExercises,
     ExerciseRules,
     Sessions,
+    SessionExerciseNotes,
     SetLogs,
     BodyMeasurements,
   ],
@@ -214,7 +243,20 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 3;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from == 2) {
+        await m.alterTable(TableMigration(workoutExercises));
+      }
+      if (from < 3) {
+        await m.createTable(sessionExerciseNotes);
+      }
+    },
+  );
 
   Future<int> createProfile(String name) =>
       into(profiles).insert(ProfilesCompanion.insert(name: name));
@@ -333,6 +375,24 @@ class AppDatabase extends _$AppDatabase {
           );
         }
 
+        for (final note in backup.exerciseNotes) {
+          final sessionId = sessionIds[note.sourceSessionId];
+          final exerciseId = exerciseIds[note.sourceExerciseId];
+          if (sessionId == null || exerciseId == null) {
+            throw StateError(
+              'Oturum hareket yorumu eşleşmesi geçersiz: '
+              '${note.sourceSessionId}/${note.sourceExerciseId}',
+            );
+          }
+          await into(sessionExerciseNotes).insert(
+            SessionExerciseNotesCompanion.insert(
+              sessionId: sessionId,
+              exerciseId: exerciseId,
+              comment: note.comment,
+            ),
+          );
+        }
+
         for (final measurement in backup.measurements) {
           await into(bodyMeasurements).insert(
             BodyMeasurementsCompanion.insert(
@@ -363,6 +423,9 @@ class AppDatabase extends _$AppDatabase {
     final sessionIds = profileSessions.map((session) => session.id).toList();
 
     if (sessionIds.isNotEmpty) {
+      await (delete(
+        sessionExerciseNotes,
+      )..where((note) => note.sessionId.isIn(sessionIds))).go();
       await (delete(
         setLogs,
       )..where((log) => log.sessionId.isIn(sessionIds))).go();
@@ -417,6 +480,57 @@ class AppDatabase extends _$AppDatabase {
         sortOrder: Value(count.length),
       ),
     );
+  }
+
+  Future<void> updateSessionExerciseComment({
+    required int sessionId,
+    required int exerciseId,
+    required String comment,
+  }) async {
+    final trimmedComment = comment.trim();
+    if (trimmedComment.isEmpty) {
+      await (delete(sessionExerciseNotes)..where(
+            (note) =>
+                note.sessionId.equals(sessionId) &
+                note.exerciseId.equals(exerciseId),
+          ))
+          .go();
+      return;
+    }
+    await into(sessionExerciseNotes).insertOnConflictUpdate(
+      SessionExerciseNotesCompanion.insert(
+        sessionId: sessionId,
+        exerciseId: exerciseId,
+        comment: trimmedComment,
+      ),
+    );
+  }
+
+  Stream<String?> watchSessionExerciseComment({
+    required int sessionId,
+    required int exerciseId,
+  }) {
+    final query = select(sessionExerciseNotes)
+      ..where(
+        (note) =>
+            note.sessionId.equals(sessionId) &
+            note.exerciseId.equals(exerciseId),
+      );
+    return query.watch().map((notes) => notes.firstOrNull?.comment);
+  }
+
+  Future<String?> sessionExerciseComment({
+    required int sessionId,
+    required int exerciseId,
+  }) async {
+    final notes =
+        await (select(sessionExerciseNotes)..where(
+              (note) =>
+                  note.sessionId.equals(sessionId) &
+                  note.exerciseId.equals(exerciseId),
+            ))
+            .get();
+    return notes.firstOrNull?.comment;
   }
 
   Future<void> saveRule({

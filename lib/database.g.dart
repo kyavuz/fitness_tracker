@@ -2041,6 +2041,316 @@ class SessionsCompanion extends UpdateCompanion<Session> {
   }
 }
 
+class $SessionExerciseNotesTable extends SessionExerciseNotes
+    with TableInfo<$SessionExerciseNotesTable, SessionExerciseNote> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SessionExerciseNotesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
+  @override
+  late final GeneratedColumn<int> sessionId = GeneratedColumn<int>(
+    'session_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES sessions (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _exerciseIdMeta = const VerificationMeta(
+    'exerciseId',
+  );
+  @override
+  late final GeneratedColumn<int> exerciseId = GeneratedColumn<int>(
+    'exercise_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES exercises (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _commentMeta = const VerificationMeta(
+    'comment',
+  );
+  @override
+  late final GeneratedColumn<String> comment = GeneratedColumn<String>(
+    'comment',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, sessionId, exerciseId, comment];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'session_exercise_notes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SessionExerciseNote> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sessionIdMeta);
+    }
+    if (data.containsKey('exercise_id')) {
+      context.handle(
+        _exerciseIdMeta,
+        exerciseId.isAcceptableOrUnknown(data['exercise_id']!, _exerciseIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_exerciseIdMeta);
+    }
+    if (data.containsKey('comment')) {
+      context.handle(
+        _commentMeta,
+        comment.isAcceptableOrUnknown(data['comment']!, _commentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_commentMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SessionExerciseNote map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SessionExerciseNote(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}session_id'],
+      )!,
+      exerciseId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}exercise_id'],
+      )!,
+      comment: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}comment'],
+      )!,
+    );
+  }
+
+  @override
+  $SessionExerciseNotesTable createAlias(String alias) {
+    return $SessionExerciseNotesTable(attachedDatabase, alias);
+  }
+}
+
+class SessionExerciseNote extends DataClass
+    implements Insertable<SessionExerciseNote> {
+  final int id;
+  final int sessionId;
+  final int exerciseId;
+  final String comment;
+  const SessionExerciseNote({
+    required this.id,
+    required this.sessionId,
+    required this.exerciseId,
+    required this.comment,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['session_id'] = Variable<int>(sessionId);
+    map['exercise_id'] = Variable<int>(exerciseId);
+    map['comment'] = Variable<String>(comment);
+    return map;
+  }
+
+  SessionExerciseNotesCompanion toCompanion(bool nullToAbsent) {
+    return SessionExerciseNotesCompanion(
+      id: Value(id),
+      sessionId: Value(sessionId),
+      exerciseId: Value(exerciseId),
+      comment: Value(comment),
+    );
+  }
+
+  factory SessionExerciseNote.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SessionExerciseNote(
+      id: serializer.fromJson<int>(json['id']),
+      sessionId: serializer.fromJson<int>(json['sessionId']),
+      exerciseId: serializer.fromJson<int>(json['exerciseId']),
+      comment: serializer.fromJson<String>(json['comment']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'sessionId': serializer.toJson<int>(sessionId),
+      'exerciseId': serializer.toJson<int>(exerciseId),
+      'comment': serializer.toJson<String>(comment),
+    };
+  }
+
+  SessionExerciseNote copyWith({
+    int? id,
+    int? sessionId,
+    int? exerciseId,
+    String? comment,
+  }) => SessionExerciseNote(
+    id: id ?? this.id,
+    sessionId: sessionId ?? this.sessionId,
+    exerciseId: exerciseId ?? this.exerciseId,
+    comment: comment ?? this.comment,
+  );
+  SessionExerciseNote copyWithCompanion(SessionExerciseNotesCompanion data) {
+    return SessionExerciseNote(
+      id: data.id.present ? data.id.value : this.id,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      exerciseId: data.exerciseId.present
+          ? data.exerciseId.value
+          : this.exerciseId,
+      comment: data.comment.present ? data.comment.value : this.comment,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SessionExerciseNote(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('exerciseId: $exerciseId, ')
+          ..write('comment: $comment')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, sessionId, exerciseId, comment);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SessionExerciseNote &&
+          other.id == this.id &&
+          other.sessionId == this.sessionId &&
+          other.exerciseId == this.exerciseId &&
+          other.comment == this.comment);
+}
+
+class SessionExerciseNotesCompanion
+    extends UpdateCompanion<SessionExerciseNote> {
+  final Value<int> id;
+  final Value<int> sessionId;
+  final Value<int> exerciseId;
+  final Value<String> comment;
+  const SessionExerciseNotesCompanion({
+    this.id = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.exerciseId = const Value.absent(),
+    this.comment = const Value.absent(),
+  });
+  SessionExerciseNotesCompanion.insert({
+    this.id = const Value.absent(),
+    required int sessionId,
+    required int exerciseId,
+    required String comment,
+  }) : sessionId = Value(sessionId),
+       exerciseId = Value(exerciseId),
+       comment = Value(comment);
+  static Insertable<SessionExerciseNote> custom({
+    Expression<int>? id,
+    Expression<int>? sessionId,
+    Expression<int>? exerciseId,
+    Expression<String>? comment,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sessionId != null) 'session_id': sessionId,
+      if (exerciseId != null) 'exercise_id': exerciseId,
+      if (comment != null) 'comment': comment,
+    });
+  }
+
+  SessionExerciseNotesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? sessionId,
+    Value<int>? exerciseId,
+    Value<String>? comment,
+  }) {
+    return SessionExerciseNotesCompanion(
+      id: id ?? this.id,
+      sessionId: sessionId ?? this.sessionId,
+      exerciseId: exerciseId ?? this.exerciseId,
+      comment: comment ?? this.comment,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (sessionId.present) {
+      map['session_id'] = Variable<int>(sessionId.value);
+    }
+    if (exerciseId.present) {
+      map['exercise_id'] = Variable<int>(exerciseId.value);
+    }
+    if (comment.present) {
+      map['comment'] = Variable<String>(comment.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SessionExerciseNotesCompanion(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('exerciseId: $exerciseId, ')
+          ..write('comment: $comment')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SetLogsTable extends SetLogs with TableInfo<$SetLogsTable, SetLog> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -2930,9 +3240,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $ExerciseRulesTable exerciseRules = $ExerciseRulesTable(this);
   late final $SessionsTable sessions = $SessionsTable(this);
+  late final $SessionExerciseNotesTable sessionExerciseNotes =
+      $SessionExerciseNotesTable(this);
   late final $SetLogsTable setLogs = $SetLogsTable(this);
   late final $BodyMeasurementsTable bodyMeasurements = $BodyMeasurementsTable(
     this,
+  );
+  late final Index sessionExerciseNotesUnique = Index(
+    'session_exercise_notes_unique',
+    'CREATE UNIQUE INDEX session_exercise_notes_unique ON session_exercise_notes (session_id, exercise_id)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -2945,8 +3261,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     workoutExercises,
     exerciseRules,
     sessions,
+    sessionExerciseNotes,
     setLogs,
     bodyMeasurements,
+    sessionExerciseNotesUnique,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2998,6 +3316,20 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('sessions', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'sessions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('session_exercise_notes', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'exercises',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('session_exercise_notes', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -4132,6 +4464,31 @@ final class $$ExercisesTableReferences
     );
   }
 
+  static MultiTypedResultKey<
+    $SessionExerciseNotesTable,
+    List<SessionExerciseNote>
+  >
+  _sessionExerciseNotesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.sessionExerciseNotes,
+        aliasName: 'exercises__id__session_exercise_notes__exercise_id',
+      );
+
+  $$SessionExerciseNotesTableProcessedTableManager
+  get sessionExerciseNotesRefs {
+    final manager = $$SessionExerciseNotesTableTableManager(
+      $_db,
+      $_db.sessionExerciseNotes,
+    ).filter((f) => f.exerciseId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sessionExerciseNotesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<$SetLogsTable, List<SetLog>> _setLogsRefsTable(
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
@@ -4235,6 +4592,31 @@ class $$ExercisesTableFilterComposer
           }) => $$ExerciseRulesTableFilterComposer(
             $db: $db,
             $table: $db.exerciseRules,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> sessionExerciseNotesRefs(
+    Expression<bool> Function($$SessionExerciseNotesTableFilterComposer f) f,
+  ) {
+    final $$SessionExerciseNotesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sessionExerciseNotes,
+      getReferencedColumn: (t) => t.exerciseId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionExerciseNotesTableFilterComposer(
+            $db: $db,
+            $table: $db.sessionExerciseNotes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -4401,6 +4783,32 @@ class $$ExercisesTableAnnotationComposer
     return f(composer);
   }
 
+  Expression<T> sessionExerciseNotesRefs<T extends Object>(
+    Expression<T> Function($$SessionExerciseNotesTableAnnotationComposer a) f,
+  ) {
+    final $$SessionExerciseNotesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sessionExerciseNotes,
+          getReferencedColumn: (t) => t.exerciseId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SessionExerciseNotesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sessionExerciseNotes,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
   Expression<T> setLogsRefs<T extends Object>(
     Expression<T> Function($$SetLogsTableAnnotationComposer a) f,
   ) {
@@ -4444,6 +4852,7 @@ class $$ExercisesTableTableManager
             bool profileId,
             bool workoutExercisesRefs,
             bool exerciseRulesRefs,
+            bool sessionExerciseNotesRefs,
             bool setLogsRefs,
           })
         > {
@@ -4488,6 +4897,7 @@ class $$ExercisesTableTableManager
                 profileId = false,
                 workoutExercisesRefs = false,
                 exerciseRulesRefs = false,
+                sessionExerciseNotesRefs = false,
                 setLogsRefs = false,
               }) {
                 return PrefetchHooks(
@@ -4495,6 +4905,7 @@ class $$ExercisesTableTableManager
                   explicitlyWatchedTables: [
                     if (workoutExercisesRefs) db.workoutExercises,
                     if (exerciseRulesRefs) db.exerciseRules,
+                    if (sessionExerciseNotesRefs) db.sessionExerciseNotes,
                     if (setLogsRefs) db.setLogs,
                   ],
                   addJoins:
@@ -4573,6 +4984,27 @@ class $$ExercisesTableTableManager
                               ),
                           typedResults: items,
                         ),
+                      if (sessionExerciseNotesRefs)
+                        await $_getPrefetchedData<
+                          Exercise,
+                          $ExercisesTable,
+                          SessionExerciseNote
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ExercisesTableReferences
+                              ._sessionExerciseNotesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ExercisesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sessionExerciseNotesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.exerciseId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                       if (setLogsRefs)
                         await $_getPrefetchedData<
                           Exercise,
@@ -4618,6 +5050,7 @@ typedef $$ExercisesTableProcessedTableManager =
         bool profileId,
         bool workoutExercisesRefs,
         bool exerciseRulesRefs,
+        bool sessionExerciseNotesRefs,
         bool setLogsRefs,
       })
     >;
@@ -5445,6 +5878,31 @@ final class $$SessionsTableReferences
     );
   }
 
+  static MultiTypedResultKey<
+    $SessionExerciseNotesTable,
+    List<SessionExerciseNote>
+  >
+  _sessionExerciseNotesRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.sessionExerciseNotes,
+        aliasName: 'sessions__id__session_exercise_notes__session_id',
+      );
+
+  $$SessionExerciseNotesTableProcessedTableManager
+  get sessionExerciseNotesRefs {
+    final manager = $$SessionExerciseNotesTableTableManager(
+      $_db,
+      $_db.sessionExerciseNotes,
+    ).filter((f) => f.sessionId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sessionExerciseNotesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<$SetLogsTable, List<SetLog>> _setLogsRefsTable(
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
@@ -5538,6 +5996,31 @@ class $$SessionsTableFilterComposer
           ),
     );
     return composer;
+  }
+
+  Expression<bool> sessionExerciseNotesRefs(
+    Expression<bool> Function($$SessionExerciseNotesTableFilterComposer f) f,
+  ) {
+    final $$SessionExerciseNotesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.sessionExerciseNotes,
+      getReferencedColumn: (t) => t.sessionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionExerciseNotesTableFilterComposer(
+            $db: $db,
+            $table: $db.sessionExerciseNotes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 
   Expression<bool> setLogsRefs(
@@ -5713,6 +6196,32 @@ class $$SessionsTableAnnotationComposer
     return composer;
   }
 
+  Expression<T> sessionExerciseNotesRefs<T extends Object>(
+    Expression<T> Function($$SessionExerciseNotesTableAnnotationComposer a) f,
+  ) {
+    final $$SessionExerciseNotesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sessionExerciseNotes,
+          getReferencedColumn: (t) => t.sessionId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SessionExerciseNotesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sessionExerciseNotes,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
   Expression<T> setLogsRefs<T extends Object>(
     Expression<T> Function($$SetLogsTableAnnotationComposer a) f,
   ) {
@@ -5755,6 +6264,7 @@ class $$SessionsTableTableManager
           PrefetchHooks Function({
             bool profileId,
             bool workoutId,
+            bool sessionExerciseNotesRefs,
             bool setLogsRefs,
           })
         > {
@@ -5810,10 +6320,18 @@ class $$SessionsTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({profileId = false, workoutId = false, setLogsRefs = false}) {
+              ({
+                profileId = false,
+                workoutId = false,
+                sessionExerciseNotesRefs = false,
+                setLogsRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
-                  explicitlyWatchedTables: [if (setLogsRefs) db.setLogs],
+                  explicitlyWatchedTables: [
+                    if (sessionExerciseNotesRefs) db.sessionExerciseNotes,
+                    if (setLogsRefs) db.setLogs,
+                  ],
                   addJoins:
                       <
                         T extends TableManagerState<
@@ -5861,6 +6379,27 @@ class $$SessionsTableTableManager
                       },
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (sessionExerciseNotesRefs)
+                        await $_getPrefetchedData<
+                          Session,
+                          $SessionsTable,
+                          SessionExerciseNote
+                        >(
+                          currentTable: table,
+                          referencedTable: $$SessionsTableReferences
+                              ._sessionExerciseNotesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SessionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sessionExerciseNotesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.sessionId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                       if (setLogsRefs)
                         await $_getPrefetchedData<
                           Session,
@@ -5902,7 +6441,411 @@ typedef $$SessionsTableProcessedTableManager =
       $$SessionsTableUpdateCompanionBuilder,
       (Session, $$SessionsTableReferences),
       Session,
-      PrefetchHooks Function({bool profileId, bool workoutId, bool setLogsRefs})
+      PrefetchHooks Function({
+        bool profileId,
+        bool workoutId,
+        bool sessionExerciseNotesRefs,
+        bool setLogsRefs,
+      })
+    >;
+typedef $$SessionExerciseNotesTableCreateCompanionBuilder =
+    SessionExerciseNotesCompanion Function({
+      Value<int> id,
+      required int sessionId,
+      required int exerciseId,
+      required String comment,
+    });
+typedef $$SessionExerciseNotesTableUpdateCompanionBuilder =
+    SessionExerciseNotesCompanion Function({
+      Value<int> id,
+      Value<int> sessionId,
+      Value<int> exerciseId,
+      Value<String> comment,
+    });
+
+final class $$SessionExerciseNotesTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SessionExerciseNotesTable,
+          SessionExerciseNote
+        > {
+  $$SessionExerciseNotesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SessionsTable _sessionIdTable(_$AppDatabase db) => db.sessions
+      .createAlias('session_exercise_notes__session_id__sessions__id');
+
+  $$SessionsTableProcessedTableManager get sessionId {
+    final $_column = $_itemColumn<int>('session_id')!;
+
+    final manager = $$SessionsTableTableManager(
+      $_db,
+      $_db.sessions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sessionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $ExercisesTable _exerciseIdTable(_$AppDatabase db) => db.exercises
+      .createAlias('session_exercise_notes__exercise_id__exercises__id');
+
+  $$ExercisesTableProcessedTableManager get exerciseId {
+    final $_column = $_itemColumn<int>('exercise_id')!;
+
+    final manager = $$ExercisesTableTableManager(
+      $_db,
+      $_db.exercises,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_exerciseIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SessionExerciseNotesTableFilterComposer
+    extends Composer<_$AppDatabase, $SessionExerciseNotesTable> {
+  $$SessionExerciseNotesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get comment => $composableBuilder(
+    column: $table.comment,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SessionsTableFilterComposer get sessionId {
+    final $$SessionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionsTableFilterComposer(
+            $db: $db,
+            $table: $db.sessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ExercisesTableFilterComposer get exerciseId {
+    final $$ExercisesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.exerciseId,
+      referencedTable: $db.exercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExercisesTableFilterComposer(
+            $db: $db,
+            $table: $db.exercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SessionExerciseNotesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SessionExerciseNotesTable> {
+  $$SessionExerciseNotesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get comment => $composableBuilder(
+    column: $table.comment,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SessionsTableOrderingComposer get sessionId {
+    final $$SessionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.sessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ExercisesTableOrderingComposer get exerciseId {
+    final $$ExercisesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.exerciseId,
+      referencedTable: $db.exercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExercisesTableOrderingComposer(
+            $db: $db,
+            $table: $db.exercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SessionExerciseNotesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SessionExerciseNotesTable> {
+  $$SessionExerciseNotesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get comment =>
+      $composableBuilder(column: $table.comment, builder: (column) => column);
+
+  $$SessionsTableAnnotationComposer get sessionId {
+    final $$SessionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sessionId,
+      referencedTable: $db.sessions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SessionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sessions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$ExercisesTableAnnotationComposer get exerciseId {
+    final $$ExercisesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.exerciseId,
+      referencedTable: $db.exercises,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ExercisesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.exercises,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SessionExerciseNotesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SessionExerciseNotesTable,
+          SessionExerciseNote,
+          $$SessionExerciseNotesTableFilterComposer,
+          $$SessionExerciseNotesTableOrderingComposer,
+          $$SessionExerciseNotesTableAnnotationComposer,
+          $$SessionExerciseNotesTableCreateCompanionBuilder,
+          $$SessionExerciseNotesTableUpdateCompanionBuilder,
+          (SessionExerciseNote, $$SessionExerciseNotesTableReferences),
+          SessionExerciseNote,
+          PrefetchHooks Function({bool sessionId, bool exerciseId})
+        > {
+  $$SessionExerciseNotesTableTableManager(
+    _$AppDatabase db,
+    $SessionExerciseNotesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SessionExerciseNotesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SessionExerciseNotesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SessionExerciseNotesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> sessionId = const Value.absent(),
+                Value<int> exerciseId = const Value.absent(),
+                Value<String> comment = const Value.absent(),
+              }) => SessionExerciseNotesCompanion(
+                id: id,
+                sessionId: sessionId,
+                exerciseId: exerciseId,
+                comment: comment,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int sessionId,
+                required int exerciseId,
+                required String comment,
+              }) => SessionExerciseNotesCompanion.insert(
+                id: id,
+                sessionId: sessionId,
+                exerciseId: exerciseId,
+                comment: comment,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$SessionExerciseNotesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sessionId = false, exerciseId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sessionId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.sessionId,
+                                referencedTable:
+                                    $$SessionExerciseNotesTableReferences
+                                        ._sessionIdTable(db),
+                                referencedColumn:
+                                    $$SessionExerciseNotesTableReferences
+                                        ._sessionIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+                    if (exerciseId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.exerciseId,
+                                referencedTable:
+                                    $$SessionExerciseNotesTableReferences
+                                        ._exerciseIdTable(db),
+                                referencedColumn:
+                                    $$SessionExerciseNotesTableReferences
+                                        ._exerciseIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SessionExerciseNotesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SessionExerciseNotesTable,
+      SessionExerciseNote,
+      $$SessionExerciseNotesTableFilterComposer,
+      $$SessionExerciseNotesTableOrderingComposer,
+      $$SessionExerciseNotesTableAnnotationComposer,
+      $$SessionExerciseNotesTableCreateCompanionBuilder,
+      $$SessionExerciseNotesTableUpdateCompanionBuilder,
+      (SessionExerciseNote, $$SessionExerciseNotesTableReferences),
+      SessionExerciseNote,
+      PrefetchHooks Function({bool sessionId, bool exerciseId})
     >;
 typedef $$SetLogsTableCreateCompanionBuilder =
     SetLogsCompanion Function({
@@ -6704,6 +7647,8 @@ class $AppDatabaseManager {
       $$ExerciseRulesTableTableManager(_db, _db.exerciseRules);
   $$SessionsTableTableManager get sessions =>
       $$SessionsTableTableManager(_db, _db.sessions);
+  $$SessionExerciseNotesTableTableManager get sessionExerciseNotes =>
+      $$SessionExerciseNotesTableTableManager(_db, _db.sessionExerciseNotes);
   $$SetLogsTableTableManager get setLogs =>
       $$SetLogsTableTableManager(_db, _db.setLogs);
   $$BodyMeasurementsTableTableManager get bodyMeasurements =>

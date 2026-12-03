@@ -305,7 +305,6 @@ class _AboutScreenState extends State<AboutScreen> {
                 //     ),
                 //   ),
                 // ),
-
                 Image.asset(
                   'assets/fitness_logo.png',
                   width: 92,
@@ -835,10 +834,11 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                                     future: db.ruleForExercise(exercise.id),
                                     builder: (_, ruleSnapshot) {
                                       final rule = ruleSnapshot.data;
-                                      if (rule == null)
+                                      if (rule == null) {
                                         return const Text(
                                           'Kurallar tanımlanmadı',
                                         );
+                                      }
                                       return FutureBuilder<double>(
                                         future: db.calculatedWeightFor(
                                           exercise.id,
@@ -1392,6 +1392,49 @@ class _SessionPageState extends ConsumerState<SessionPage>
                     ),
                   ],
                 ),
+                StreamBuilder<String?>(
+                  stream: db.watchSessionExerciseComment(
+                    sessionId: widget.sessionId,
+                    exerciseId: exercise.id,
+                  ),
+                  builder: (context, noteSnapshot) {
+                    final comment = noteSnapshot.data ?? '';
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _editSessionExerciseComment(
+                            context,
+                            db,
+                            sessionId: widget.sessionId,
+                            exerciseId: exercise.id,
+                            initialComment: comment,
+                          ),
+                          icon: const Icon(Icons.comment_outlined, size: 18),
+                          label: Text(
+                            comment.isEmpty ? 'Yorum ekle' : 'Yorumu düzenle',
+                          ),
+                        ),
+                        if (comment.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHighest
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(comment),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
                 const SizedBox(height: 8),
                 for (var setIndex = 0; setIndex < setCount; setIndex++)
                   FutureBuilder<SetLog?>(
@@ -1820,6 +1863,44 @@ class SessionDetailPage extends ConsumerWidget {
                               );
                             }).toList(),
                           ),
+                          FutureBuilder<String?>(
+                            future: db.sessionExerciseComment(
+                              sessionId: session.id,
+                              exerciseId: exerciseId,
+                            ),
+                            builder: (_, noteSnapshot) {
+                              final comment = noteSnapshot.data;
+                              if (comment == null || comment.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHighest
+                                        .withValues(alpha: 0.45),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(
+                                        Icons.comment_outlined,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(child: Text(comment)),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
@@ -1991,6 +2072,58 @@ Future<bool> _confirm(BuildContext context, String message) async {
         ),
       ) ??
       false;
+}
+
+Future<void> _editSessionExerciseComment(
+  BuildContext context,
+  AppDatabase db, {
+  required int sessionId,
+  required int exerciseId,
+  required String initialComment,
+}) async {
+  final controller = TextEditingController(text: initialComment);
+  try {
+    final comment = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hareket yorumu'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 5,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: 'Bu antrenmandaki hareket için not ekle',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (comment == null) return;
+    await db.updateSessionExerciseComment(
+      sessionId: sessionId,
+      exerciseId: exerciseId,
+      comment: comment,
+    );
+  } catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Yorum kaydedilemedi: $error')));
+  } finally {
+    controller.dispose();
+  }
 }
 
 String _cellText(Data? cell) {
@@ -2302,6 +2435,56 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
     }
   }
 
+  final exerciseNotes = <BackupSessionExerciseNote>[];
+  final exerciseNotesRows = excel.tables['Exercise Comments']?.rows;
+  if (exerciseNotesRows == null) {
+    warnings.add(
+      'Exercise Comments sayfası yok; hareket yorumları aktarılmayacak.',
+    );
+  } else {
+    if (!_sheetHasColumns(excel, 'Exercise Comments', [
+      'session_id',
+      'exercise_id',
+      'comment',
+    ])) {
+      throw const FormatException(
+        'Exercise Comments sayfasındaki sütun sırası desteklenmiyor.',
+      );
+    }
+    final sessionById = {
+      for (final session in sessions) session.sourceId: session,
+    };
+    final workoutExerciseKeys = {
+      for (final link in workoutExercises)
+        '${link.sourceWorkoutId}:${link.sourceExerciseId}',
+    };
+    final seenNotes = <String>{};
+    for (final row in exerciseNotesRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      final sessionId = _requiredInt(row, 0, 'Exercise Comments.session_id');
+      final exerciseId = _requiredInt(row, 1, 'Exercise Comments.exercise_id');
+      final comment = _cellValueAt(row, 2)?.trim() ?? '';
+      final session = sessionById[sessionId];
+      final key = '$sessionId:$exerciseId';
+      if (comment.isEmpty) continue;
+      if (session == null ||
+          !exerciseIds.contains(exerciseId) ||
+          !workoutExerciseKeys.contains(
+            '${session.sourceWorkoutId}:$exerciseId',
+          ) ||
+          !seenNotes.add(key)) {
+        throw FormatException('Hareket yorumu eşleşmesi geçersiz: $key');
+      }
+      exerciseNotes.add(
+        BackupSessionExerciseNote(
+          sourceSessionId: sessionId,
+          sourceExerciseId: exerciseId,
+          comment: comment,
+        ),
+      );
+    }
+  }
+
   final settingsRows = excel.tables['Settings']?.rows;
   if (settingsRows != null) {
     if (!_sheetHasColumns(excel, 'Settings', ['key', 'value'])) {
@@ -2312,7 +2495,7 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
     for (final row in settingsRows.skip(1)) {
       if (_cellValueAt(row, 0) != 'format_version') continue;
       final version = _cellInt(row.length > 1 ? row[1] : null);
-      if (version == null || version < 1 || version > 2) {
+      if (version == null || version < 1 || version > 3) {
         throw FormatException(
           'Yedek biçimi desteklenmiyor: ${_cellValueAt(row, 1) ?? 'bilinmiyor'}',
         );
@@ -2444,6 +2627,7 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
       workoutExercises: workoutExercises,
       sessions: sessions,
       setLogs: setLogs,
+      exerciseNotes: exerciseNotes,
       measurements: measurements,
     ),
     warnings: warnings,
@@ -2568,7 +2752,7 @@ Future<void> _exportProfile(
 
     final settingsSheet = excel['Settings'];
     settingsSheet.appendRow([TextCellValue('key'), TextCellValue('value')]);
-    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(2)]);
+    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(3)]);
     settingsSheet.appendRow([
       TextCellValue('exported_at'),
       TextCellValue(DateTime.now().toIso8601String()),
@@ -2683,6 +2867,28 @@ Future<void> _exportProfile(
         TextCellValue(session.completedAt?.toIso8601String() ?? ''),
         TextCellValue(session.snapshotJson),
       ]);
+    }
+
+    final exerciseCommentsSheet = excel['Exercise Comments'];
+    exerciseCommentsSheet.appendRow([
+      TextCellValue('session_id'),
+      TextCellValue('exercise_id'),
+      TextCellValue('comment'),
+    ]);
+    if (sessions.isNotEmpty) {
+      final notes =
+          await (db.select(db.sessionExerciseNotes)..where(
+                (note) =>
+                    note.sessionId.isIn(sessions.map((session) => session.id)),
+              ))
+              .get();
+      for (final note in notes) {
+        exerciseCommentsSheet.appendRow([
+          IntCellValue(note.sessionId),
+          IntCellValue(note.exerciseId),
+          TextCellValue(note.comment),
+        ]);
+      }
     }
 
     final setSheet = excel['Set Details'];

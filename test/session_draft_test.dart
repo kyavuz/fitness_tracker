@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -89,6 +91,117 @@ void main() {
     expect(await db.setLogsForSession(sessionId), isEmpty);
   });
 
+  test('exercise comments are scoped to a single workout session', () async {
+    final profileId = await db.createProfile('Test');
+    final workoutId = await db.createWorkout(profileId, 'Workout A');
+    final exerciseId = await db.createExercise(profileId, 'Squat');
+    await db.addExerciseToWorkout(workoutId, exerciseId);
+    final firstSessionId = await db.createWorkoutSession(
+      profileId: profileId,
+      workoutId: workoutId,
+    );
+    final secondSessionId = await db.createWorkoutSession(
+      profileId: profileId,
+      workoutId: workoutId,
+    );
+
+    await db.updateSessionExerciseComment(
+      sessionId: firstSessionId,
+      exerciseId: exerciseId,
+      comment: 'Keep back straight',
+    );
+    expect(
+      await db.sessionExerciseComment(
+        sessionId: firstSessionId,
+        exerciseId: exerciseId,
+      ),
+      'Keep back straight',
+    );
+    expect(
+      await db.sessionExerciseComment(
+        sessionId: secondSessionId,
+        exerciseId: exerciseId,
+      ),
+      isNull,
+    );
+
+    await db.updateSessionExerciseComment(
+      sessionId: firstSessionId,
+      exerciseId: exerciseId,
+      comment: '',
+    );
+    expect(
+      await db.sessionExerciseComment(
+        sessionId: firstSessionId,
+        exerciseId: exerciseId,
+      ),
+      isNull,
+    );
+  });
+
+  test('schema upgrade moves comments out of workout exercise links', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'fitness_tracker_migration_',
+    );
+    final file = File('${directory.path}/database.sqlite');
+    final previousWarningSetting =
+        driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final oldDatabase = AppDatabase(NativeDatabase(file));
+    var oldDatabaseOpen = true;
+    try {
+      final profileId = await oldDatabase.createProfile('Test');
+      final workoutId = await oldDatabase.createWorkout(profileId, 'Workout A');
+      final exerciseId = await oldDatabase.createExercise(profileId, 'Squat');
+      await oldDatabase.addExerciseToWorkout(workoutId, exerciseId);
+      final originalLink = (await (oldDatabase.select(
+        oldDatabase.workoutExercises,
+      )..where((link) => link.workoutId.equals(workoutId))).get()).single;
+
+      await oldDatabase.customStatement(
+        'ALTER TABLE workout_exercises '
+        "ADD COLUMN comment TEXT NOT NULL DEFAULT ''",
+      );
+      await oldDatabase.customStatement(
+        'UPDATE workout_exercises SET comment = ? WHERE id = ?',
+        ['Old shared note', originalLink.id],
+      );
+      await oldDatabase.customStatement('DROP TABLE session_exercise_notes');
+      await oldDatabase.customStatement('PRAGMA user_version = 2');
+      await oldDatabase.close();
+      oldDatabaseOpen = false;
+
+      final upgradedDatabase = AppDatabase(NativeDatabase(file));
+      try {
+        final upgradedLinks = await upgradedDatabase
+            .select(upgradedDatabase.workoutExercises)
+            .get();
+        expect(upgradedLinks, hasLength(1));
+        expect(upgradedLinks.single.exerciseId, exerciseId);
+        final columns = await upgradedDatabase
+            .customSelect('PRAGMA table_info("workout_exercises")')
+            .get();
+        expect(
+          columns.any((row) => row.read<String>('name') == 'comment'),
+          isFalse,
+        );
+        expect(
+          await upgradedDatabase
+              .select(upgradedDatabase.sessionExerciseNotes)
+              .get(),
+          isEmpty,
+        );
+      } finally {
+        await upgradedDatabase.close();
+      }
+    } finally {
+      if (oldDatabaseOpen) await oldDatabase.close();
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases =
+          previousWarningSetting;
+      await directory.delete(recursive: true);
+    }
+  });
+
   test(
     'clearing profile data preserves its profile and removes its content',
     () async {
@@ -158,6 +271,13 @@ void main() {
           snapshotJson: '{"workoutWeek":2}',
         ),
       ],
+      exerciseNotes: const [
+        BackupSessionExerciseNote(
+          sourceSessionId: 30,
+          sourceExerciseId: 20,
+          comment: 'Keep back straight',
+        ),
+      ],
       setLogs: const [
         BackupSetLog(
           sourceSessionId: 30,
@@ -194,6 +314,16 @@ void main() {
     expect(sessions, hasLength(1));
     expect(sessions.single.startedAt, startedAt);
     expect(jsonDecode(sessions.single.snapshotJson)['workoutWeek'], 2);
+    final importedExercise = await (db.select(
+      db.exercises,
+    )..where((item) => item.name.equals('Squat'))).getSingle();
+    expect(
+      await db.sessionExerciseComment(
+        sessionId: sessions.single.id,
+        exerciseId: importedExercise.id,
+      ),
+      'Keep back straight',
+    );
     final importedProfile = await (db.select(
       db.profiles,
     )..where((item) => item.id.equals(profileId))).getSingle();
