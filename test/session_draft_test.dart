@@ -123,6 +123,158 @@ void main() {
     },
   );
 
+  test('full backup import restores history and replaces duplicates', () async {
+    final profileId = await db.createProfile('Target profile');
+    final startedAt = DateTime(2026, 12, 1, 10);
+    final backup = ProfileBackupData(
+      workouts: const [
+        BackupWorkout(sourceId: 10, name: 'Workout A', sortOrder: 2),
+      ],
+      exercises: const [BackupExercise(sourceId: 20, name: 'Squat')],
+      rules: const [
+        BackupRule(
+          sourceExerciseId: 20,
+          setCount: 1,
+          minReps: 8,
+          maxReps: 12,
+          startingWeight: 60,
+          increaseWeight: 2.5,
+          decreaseWeight: 2.5,
+        ),
+      ],
+      workoutExercises: const [
+        BackupWorkoutExercise(
+          sourceWorkoutId: 10,
+          sourceExerciseId: 20,
+          sortOrder: 0,
+        ),
+      ],
+      sessions: [
+        BackupSession(
+          sourceId: 30,
+          sourceWorkoutId: 10,
+          startedAt: startedAt,
+          completedAt: startedAt.add(const Duration(minutes: 45)),
+          snapshotJson: '{"workoutWeek":2}',
+        ),
+      ],
+      setLogs: const [
+        BackupSetLog(
+          sourceSessionId: 30,
+          sourceExerciseId: 20,
+          setIndex: 0,
+          reps: 10,
+          performedWeight: 60,
+          calculatedWeight: 60,
+          ruleSnapshotJson: '{"setCount":1}',
+          completed: true,
+        ),
+      ],
+      measurements: [
+        BackupMeasurement(measuredAt: startedAt, valuesJson: '{"weight":80}'),
+      ],
+    );
+
+    await db.importProfileBackup(
+      profileId: profileId,
+      backup: backup,
+      includeWorkouts: true,
+      includeHistory: true,
+    );
+    await db.importProfileBackup(
+      profileId: profileId,
+      backup: backup,
+      includeWorkouts: true,
+      includeHistory: true,
+    );
+
+    final sessions = await (db.select(
+      db.sessions,
+    )..where((session) => session.profileId.equals(profileId))).get();
+    expect(sessions, hasLength(1));
+    expect(sessions.single.startedAt, startedAt);
+    expect(jsonDecode(sessions.single.snapshotJson)['workoutWeek'], 2);
+    final importedProfile = await (db.select(
+      db.profiles,
+    )..where((item) => item.id.equals(profileId))).getSingle();
+    expect(importedProfile.name, 'Target profile');
+    expect(await db.setLogsForSession(sessions.single.id), hasLength(1));
+    expect(
+      await (db.select(
+        db.bodyMeasurements,
+      )..where((measurement) => measurement.profileId.equals(profileId))).get(),
+      hasLength(1),
+    );
+  });
+
+  test(
+    'movement-only import leaves workout structure and history empty',
+    () async {
+      final profileId = await db.createProfile('Target profile');
+      const backup = ProfileBackupData(
+        workouts: [BackupWorkout(sourceId: 1, name: 'Workout A', sortOrder: 0)],
+        exercises: [BackupExercise(sourceId: 2, name: 'Squat')],
+        rules: [],
+        workoutExercises: [],
+        sessions: [],
+        setLogs: [],
+        measurements: [],
+      );
+
+      await db.importProfileBackup(
+        profileId: profileId,
+        backup: backup,
+        includeWorkouts: false,
+        includeHistory: false,
+      );
+
+      expect(await db.select(db.exercises).get(), hasLength(1));
+      expect(await db.select(db.workouts).get(), isEmpty);
+      expect(await db.select(db.sessions).get(), isEmpty);
+    },
+  );
+
+  test('structure-only import restores workouts without history', () async {
+    final profileId = await db.createProfile('Target profile');
+    final startedAt = DateTime(2026, 12, 1);
+    final backup = ProfileBackupData(
+      workouts: [BackupWorkout(sourceId: 1, name: 'Workout A', sortOrder: 0)],
+      exercises: [BackupExercise(sourceId: 2, name: 'Squat')],
+      rules: const [],
+      workoutExercises: const [
+        BackupWorkoutExercise(
+          sourceWorkoutId: 1,
+          sourceExerciseId: 2,
+          sortOrder: 0,
+        ),
+      ],
+      sessions: [
+        BackupSession(
+          sourceId: 3,
+          sourceWorkoutId: 1,
+          startedAt: startedAt,
+          completedAt: startedAt.add(const Duration(hours: 1)),
+          snapshotJson: '{}',
+        ),
+      ],
+      setLogs: const [],
+      measurements: const [],
+    );
+
+    await db.importProfileBackup(
+      profileId: profileId,
+      backup: backup,
+      includeWorkouts: true,
+      includeHistory: false,
+    );
+
+    expect(await db.select(db.workouts).get(), hasLength(1));
+    expect(await db.select(db.exercises).get(), hasLength(1));
+    expect(await db.select(db.workoutExercises).get(), hasLength(1));
+    expect(await db.select(db.sessions).get(), isEmpty);
+    expect(await db.select(db.setLogs).get(), isEmpty);
+  });
+
   test(
     'unfinished session lookup is limited to the requested workout',
     () async {

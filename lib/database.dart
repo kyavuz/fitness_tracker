@@ -82,6 +82,122 @@ class BodyMeasurements extends Table {
   TextColumn get valuesJson => text()();
 }
 
+class BackupWorkout {
+  final int sourceId;
+  final String name;
+  final int sortOrder;
+
+  const BackupWorkout({
+    required this.sourceId,
+    required this.name,
+    required this.sortOrder,
+  });
+}
+
+class BackupExercise {
+  final int sourceId;
+  final String name;
+
+  const BackupExercise({required this.sourceId, required this.name});
+}
+
+class BackupRule {
+  final int sourceExerciseId;
+  final int setCount;
+  final int minReps;
+  final int maxReps;
+  final double startingWeight;
+  final double increaseWeight;
+  final double decreaseWeight;
+
+  const BackupRule({
+    required this.sourceExerciseId,
+    required this.setCount,
+    required this.minReps,
+    required this.maxReps,
+    required this.startingWeight,
+    required this.increaseWeight,
+    required this.decreaseWeight,
+  });
+}
+
+class BackupWorkoutExercise {
+  final int sourceWorkoutId;
+  final int sourceExerciseId;
+  final int sortOrder;
+
+  const BackupWorkoutExercise({
+    required this.sourceWorkoutId,
+    required this.sourceExerciseId,
+    required this.sortOrder,
+  });
+}
+
+class BackupSession {
+  final int sourceId;
+  final int sourceWorkoutId;
+  final DateTime startedAt;
+  final DateTime? completedAt;
+  final String snapshotJson;
+
+  const BackupSession({
+    required this.sourceId,
+    required this.sourceWorkoutId,
+    required this.startedAt,
+    required this.completedAt,
+    required this.snapshotJson,
+  });
+}
+
+class BackupSetLog {
+  final int sourceSessionId;
+  final int sourceExerciseId;
+  final int setIndex;
+  final int? reps;
+  final double? performedWeight;
+  final double calculatedWeight;
+  final String ruleSnapshotJson;
+  final bool completed;
+
+  const BackupSetLog({
+    required this.sourceSessionId,
+    required this.sourceExerciseId,
+    required this.setIndex,
+    required this.reps,
+    required this.performedWeight,
+    required this.calculatedWeight,
+    required this.ruleSnapshotJson,
+    required this.completed,
+  });
+}
+
+class BackupMeasurement {
+  final DateTime measuredAt;
+  final String valuesJson;
+
+  const BackupMeasurement({required this.measuredAt, required this.valuesJson});
+}
+
+class ProfileBackupData {
+  final List<BackupWorkout> workouts;
+  final List<BackupExercise> exercises;
+  final List<BackupRule> rules;
+  final List<BackupWorkoutExercise> workoutExercises;
+  final List<BackupSession> sessions;
+  final List<BackupSetLog> setLogs;
+  final List<BackupMeasurement> measurements;
+
+  const ProfileBackupData({
+    required this.workouts,
+    required this.exercises,
+    required this.rules,
+    required this.workoutExercises,
+    required this.sessions,
+    required this.setLogs,
+    required this.measurements,
+  });
+}
+
 @DriftDatabase(
   tables: [
     Profiles,
@@ -104,53 +220,178 @@ class AppDatabase extends _$AppDatabase {
       into(profiles).insert(ProfilesCompanion.insert(name: name));
 
   Future<void> clearProfileData(int profileId) async {
-    await transaction(() async {
-      final profileWorkouts = await (select(
-        workouts,
-      )..where((workout) => workout.profileId.equals(profileId))).get();
-      final profileExercises = await (select(
-        exercises,
-      )..where((exercise) => exercise.profileId.equals(profileId))).get();
-      final profileSessions = await (select(
-        sessions,
-      )..where((session) => session.profileId.equals(profileId))).get();
-      final workoutIds = profileWorkouts.map((workout) => workout.id).toList();
-      final exerciseIds = profileExercises
-          .map((exercise) => exercise.id)
-          .toList();
-      final sessionIds = profileSessions.map((session) => session.id).toList();
+    await transaction(() => _clearProfileData(profileId));
+  }
 
-      if (sessionIds.isNotEmpty) {
-        await (delete(
-          setLogs,
-        )..where((log) => log.sessionId.isIn(sessionIds))).go();
+  Future<void> importProfileBackup({
+    required int profileId,
+    required ProfileBackupData backup,
+    required bool includeWorkouts,
+    required bool includeHistory,
+  }) async {
+    await transaction(() async {
+      await _clearProfileData(profileId);
+
+      final workoutIds = <int, int>{};
+      if (includeWorkouts) {
+        for (final workout in backup.workouts) {
+          workoutIds[workout.sourceId] = await into(workouts).insert(
+            WorkoutsCompanion.insert(
+              profileId: profileId,
+              name: workout.name,
+              sortOrder: Value(workout.sortOrder),
+            ),
+          );
+        }
       }
-      if (exerciseIds.isNotEmpty) {
-        await (delete(
-          setLogs,
-        )..where((log) => log.exerciseId.isIn(exerciseIds))).go();
-        await (delete(
-          exerciseRules,
-        )..where((rule) => rule.exerciseId.isIn(exerciseIds))).go();
+
+      final exerciseIds = <int, int>{};
+      for (final exercise in backup.exercises) {
+        exerciseIds[exercise.sourceId] = await into(exercises).insert(
+          ExercisesCompanion.insert(profileId: profileId, name: exercise.name),
+        );
       }
-      if (workoutIds.isNotEmpty) {
-        await (delete(
-          workoutExercises,
-        )..where((link) => link.workoutId.isIn(workoutIds))).go();
+
+      for (final rule in backup.rules) {
+        final exerciseId = exerciseIds[rule.sourceExerciseId];
+        if (exerciseId == null) {
+          throw StateError(
+            'Kural için hareket eşleşmesi bulunamadı: ${rule.sourceExerciseId}',
+          );
+        }
+        await into(exerciseRules).insert(
+          ExerciseRulesCompanion.insert(
+            exerciseId: exerciseId,
+            setCount: rule.setCount,
+            minReps: rule.minReps,
+            maxReps: rule.maxReps,
+            startingWeight: rule.startingWeight,
+            increaseWeight: rule.increaseWeight,
+            decreaseWeight: rule.decreaseWeight,
+          ),
+        );
       }
-      await (delete(
-        bodyMeasurements,
-      )..where((measurement) => measurement.profileId.equals(profileId))).go();
-      await (delete(
-        sessions,
-      )..where((session) => session.profileId.equals(profileId))).go();
-      await (delete(
-        workouts,
-      )..where((workout) => workout.profileId.equals(profileId))).go();
-      await (delete(
-        exercises,
-      )..where((exercise) => exercise.profileId.equals(profileId))).go();
+
+      if (includeWorkouts) {
+        for (final link in backup.workoutExercises) {
+          final workoutId = workoutIds[link.sourceWorkoutId];
+          final exerciseId = exerciseIds[link.sourceExerciseId];
+          if (workoutId == null || exerciseId == null) {
+            throw StateError(
+              'Workout-hareket eşleşmesi geçersiz: ${link.sourceWorkoutId}/${link.sourceExerciseId}',
+            );
+          }
+          await into(workoutExercises).insert(
+            WorkoutExercisesCompanion.insert(
+              workoutId: workoutId,
+              exerciseId: exerciseId,
+              sortOrder: Value(link.sortOrder),
+            ),
+          );
+        }
+      }
+
+      if (includeHistory) {
+        final sessionIds = <int, int>{};
+        for (final session in backup.sessions) {
+          final workoutId = workoutIds[session.sourceWorkoutId];
+          if (workoutId == null) {
+            throw StateError(
+              'Oturum için workout eşleşmesi bulunamadı: ${session.sourceWorkoutId}',
+            );
+          }
+          sessionIds[session.sourceId] = await into(sessions).insert(
+            SessionsCompanion.insert(
+              profileId: profileId,
+              workoutId: workoutId,
+              startedAt: session.startedAt,
+              completedAt: Value(session.completedAt),
+              snapshotJson: Value(session.snapshotJson),
+            ),
+          );
+        }
+
+        for (final log in backup.setLogs) {
+          final sessionId = sessionIds[log.sourceSessionId];
+          final exerciseId = exerciseIds[log.sourceExerciseId];
+          if (sessionId == null || exerciseId == null) {
+            throw StateError(
+              'Set kaydı eşleşmesi geçersiz: ${log.sourceSessionId}/${log.sourceExerciseId}',
+            );
+          }
+          await into(setLogs).insert(
+            SetLogsCompanion.insert(
+              sessionId: sessionId,
+              exerciseId: exerciseId,
+              setIndex: log.setIndex,
+              reps: Value(log.reps),
+              performedWeight: Value(log.performedWeight),
+              calculatedWeight: log.calculatedWeight,
+              ruleSnapshotJson: Value(log.ruleSnapshotJson),
+              completed: Value(log.completed),
+            ),
+          );
+        }
+
+        for (final measurement in backup.measurements) {
+          await into(bodyMeasurements).insert(
+            BodyMeasurementsCompanion.insert(
+              profileId: profileId,
+              measuredAt: measurement.measuredAt,
+              valuesJson: measurement.valuesJson,
+            ),
+          );
+        }
+      }
     });
+  }
+
+  Future<void> _clearProfileData(int profileId) async {
+    final profileWorkouts = await (select(
+      workouts,
+    )..where((workout) => workout.profileId.equals(profileId))).get();
+    final profileExercises = await (select(
+      exercises,
+    )..where((exercise) => exercise.profileId.equals(profileId))).get();
+    final profileSessions = await (select(
+      sessions,
+    )..where((session) => session.profileId.equals(profileId))).get();
+    final workoutIds = profileWorkouts.map((workout) => workout.id).toList();
+    final exerciseIds = profileExercises
+        .map((exercise) => exercise.id)
+        .toList();
+    final sessionIds = profileSessions.map((session) => session.id).toList();
+
+    if (sessionIds.isNotEmpty) {
+      await (delete(
+        setLogs,
+      )..where((log) => log.sessionId.isIn(sessionIds))).go();
+    }
+    if (exerciseIds.isNotEmpty) {
+      await (delete(
+        setLogs,
+      )..where((log) => log.exerciseId.isIn(exerciseIds))).go();
+      await (delete(
+        exerciseRules,
+      )..where((rule) => rule.exerciseId.isIn(exerciseIds))).go();
+    }
+    if (workoutIds.isNotEmpty) {
+      await (delete(
+        workoutExercises,
+      )..where((link) => link.workoutId.isIn(workoutIds))).go();
+    }
+    await (delete(
+      bodyMeasurements,
+    )..where((measurement) => measurement.profileId.equals(profileId))).go();
+    await (delete(
+      sessions,
+    )..where((session) => session.profileId.equals(profileId))).go();
+    await (delete(
+      workouts,
+    )..where((workout) => workout.profileId.equals(profileId))).go();
+    await (delete(
+      exercises,
+    )..where((exercise) => exercise.profileId.equals(profileId))).go();
   }
 
   Future<int> createWorkout(int profileId, String name) => into(

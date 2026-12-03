@@ -1374,6 +1374,8 @@ class _SessionPageState extends ConsumerState<SessionPage>
       }
       await db.completeWorkoutSession(widget.sessionId);
       if (!mounted) return;
+      await _exportProfile(db, widget.profile, context, true);
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Antrenman kaydedildi')));
@@ -1703,7 +1705,49 @@ class BackupPage extends ConsumerWidget {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('SQLite yedeği hazırlanıyor...')),
               );
-              await _exportSqliteBackup(context);
+              await _exportSqliteBackup(db, context);
+            },
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.folder_open),
+            title: const Text('Otomatik yedekleme konumu'),
+            subtitle: const Text(
+              'Her tamamlanan antrenmandan sonra Excel yedeği kaydedilir; klasör seçilmezse Downloads/FitnessTracker kullanılır',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              if (!Platform.isAndroid) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Klasör seçimi Android cihazlarda kullanılabilir',
+                    ),
+                  ),
+                );
+                return;
+              }
+              try {
+                final uri = await _fileAccessChannel.invokeMethod<String>(
+                  'chooseBackupDirectory',
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      uri == null
+                          ? 'Klasör seçimi iptal edildi'
+                          : 'Otomatik yedekleme klasörü kaydedildi',
+                    ),
+                  ),
+                );
+              } catch (error) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Klasör seçilemedi: $error')),
+                );
+              }
             },
           ),
         ),
@@ -1769,11 +1813,457 @@ String _cellText(Data? cell) {
   if (value is TextCellValue) return value.value.text ?? '';
   if (value is IntCellValue) return value.value.toString();
   if (value is DoubleCellValue) return value.value.toString();
+  if (value is BoolCellValue) return value.value.toString();
   return '';
 }
 
 int? _cellInt(Data? cell) => int.tryParse(_cellText(cell));
 double? _cellDouble(Data? cell) => double.tryParse(_cellText(cell));
+
+enum _ProfileImportMode { full, movementsOnly, structureOnly }
+
+class ParsedProfileBackup {
+  final String sourceName;
+  final ProfileBackupData data;
+  final List<String> warnings;
+
+  const ParsedProfileBackup({
+    required this.sourceName,
+    required this.data,
+    required this.warnings,
+  });
+}
+
+String? _cellValueAt(List<Data?> row, int index) =>
+    index < row.length ? _cellText(row[index]) : null;
+
+int _requiredInt(List<Data?> row, int index, String field) {
+  final value = index < row.length ? _cellInt(row[index]) : null;
+  if (value == null) throw FormatException('$field alanı sayı olmalı.');
+  return value;
+}
+
+double _requiredDouble(List<Data?> row, int index, String field) {
+  final value = index < row.length ? _cellDouble(row[index]) : null;
+  if (value == null) throw FormatException('$field alanı sayı olmalı.');
+  return value;
+}
+
+DateTime _requiredDate(List<Data?> row, int index, String field) {
+  final value = _cellValueAt(row, index);
+  final date = value == null ? null : DateTime.tryParse(value);
+  if (date == null) throw FormatException('$field tarihi okunamadı.');
+  return date;
+}
+
+bool _requiredBool(List<Data?> row, int index, String field) {
+  final value = _cellValueAt(row, index)?.toLowerCase();
+  if (value == 'true' || value == '1' || value == 'evet') return true;
+  if (value == 'false' || value == '0' || value == 'hayır') return false;
+  throw FormatException('$field alanı true/false olmalı.');
+}
+
+String _validatedJsonObject(String value, String field) {
+  if (jsonDecode(value) is! Map<String, dynamic>) {
+    throw FormatException('$field bir JSON nesnesi olmalı.');
+  }
+  return value;
+}
+
+bool _sheetHasColumns(Excel excel, String name, List<String> columns) {
+  final sheet = excel.tables[name];
+  if (sheet == null || sheet.rows.isEmpty) return false;
+  final headers = sheet.rows.first.map(_cellText).toList();
+  return columns.length <= headers.length &&
+      columns.asMap().entries.every(
+        (entry) => headers[entry.key] == entry.value,
+      );
+}
+
+ParsedProfileBackup? parseFitnessBackup(Excel excel) {
+  if (!_sheetHasColumns(excel, 'Profiles', ['profile_id', 'name']) ||
+      !_sheetHasColumns(excel, 'Workouts', [
+        'workout_id',
+        'profile_id',
+        'name',
+        'sort_order',
+      ]) ||
+      !_sheetHasColumns(excel, 'Exercises', [
+        'exercise_id',
+        'profile_id',
+        'name',
+      ])) {
+    return null;
+  }
+
+  final warnings = <String>[];
+  final profiles = excel.tables['Profiles']!.rows;
+  if (profiles.length < 2) {
+    throw const FormatException('Yedekte profil satırı yok.');
+  }
+  if (profiles.length > 2 &&
+      profiles
+          .skip(2)
+          .any((row) => row.any((cell) => _cellText(cell).trim().isNotEmpty))) {
+    throw const FormatException(
+      'Birden fazla profil içeren yedek bu akışta desteklenmiyor.',
+    );
+  }
+  final sourceProfileId = _requiredInt(profiles[1], 0, 'profile_id');
+  final sourceName = _cellValueAt(profiles[1], 1)?.trim() ?? '';
+  if (sourceName.isEmpty) {
+    throw const FormatException('Yedekte profil adı boş.');
+  }
+  if (!excel.tables.containsKey('Program')) {
+    warnings.add(
+      'Program sayfası yok; workout programı yalnızca workout ve hareket sayfalarından kurulacak.',
+    );
+  }
+  DateTime? sourceProfileCreatedAt;
+  final programRows = excel.tables['Program']?.rows;
+  if (programRows != null) {
+    if (!_sheetHasColumns(excel, 'Program', [
+          'program_type',
+          'profile_created_at',
+          'week_progression',
+        ]) ||
+        programRows.length < 2) {
+      throw const FormatException('Program sayfası desteklenmiyor.');
+    }
+    sourceProfileCreatedAt = _requiredDate(
+      programRows[1],
+      1,
+      'profile_created_at',
+    );
+  }
+  if (!excel.tables.containsKey('Settings')) {
+    warnings.add(
+      'Settings sayfası yok; bu dosya eski uygulama yedeği veya harici bir dosya olabilir.',
+    );
+  }
+
+  final workouts = <BackupWorkout>[];
+  final workoutRows = excel.tables['Workouts']!.rows;
+  final workoutIds = <int>{};
+  for (final row in workoutRows.skip(1)) {
+    if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+    final id = _requiredInt(row, 0, 'workout_id');
+    final name = _cellValueAt(row, 2)?.trim() ?? '';
+    if (name.isEmpty || !workoutIds.add(id)) {
+      throw FormatException('Workout satırı geçersiz veya tekrarlı: $id');
+    }
+    if (_requiredInt(row, 1, 'Workouts.profile_id') != sourceProfileId) {
+      throw FormatException('Workout yanlış profile bağlı: $id');
+    }
+    workouts.add(
+      BackupWorkout(
+        sourceId: id,
+        name: name,
+        sortOrder: _cellInt(row.length > 3 ? row[3] : null) ?? workouts.length,
+      ),
+    );
+  }
+
+  final exercises = <BackupExercise>[];
+  final exerciseRows = excel.tables['Exercises']!.rows;
+  final exerciseIds = <int>{};
+  for (final row in exerciseRows.skip(1)) {
+    if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+    final id = _requiredInt(row, 0, 'exercise_id');
+    final name = _cellValueAt(row, 2)?.trim() ?? '';
+    if (name.isEmpty || !exerciseIds.add(id)) {
+      throw FormatException('Hareket satırı geçersiz veya tekrarlı: $id');
+    }
+    if (_requiredInt(row, 1, 'Exercises.profile_id') != sourceProfileId) {
+      throw FormatException('Hareket yanlış profile bağlı: $id');
+    }
+    exercises.add(BackupExercise(sourceId: id, name: name));
+  }
+
+  final rules = <BackupRule>[];
+  final ruleRows = excel.tables['Rules']?.rows;
+  if (ruleRows == null) {
+    warnings.add('Rules sayfası bulunamadı; hareket kuralları aktarılmayacak.');
+  } else {
+    if (!_sheetHasColumns(excel, 'Rules', [
+      'exercise_id',
+      'set_count',
+      'min_reps',
+      'max_reps',
+      'starting_weight',
+      'increase_weight',
+      'decrease_weight',
+    ])) {
+      throw const FormatException(
+        'Rules sayfasındaki sütun sırası desteklenmiyor.',
+      );
+    }
+    final ruleExerciseIds = <int>{};
+    for (final row in ruleRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      final exerciseId = _requiredInt(row, 0, 'Rules.exercise_id');
+      if (!exerciseIds.contains(exerciseId) ||
+          !ruleExerciseIds.add(exerciseId)) {
+        throw FormatException(
+          'Kural hareketi eksik veya tekrarlı: $exerciseId',
+        );
+      }
+      rules.add(
+        BackupRule(
+          sourceExerciseId: exerciseId,
+          setCount: _requiredInt(row, 1, 'set_count'),
+          minReps: _requiredInt(row, 2, 'min_reps'),
+          maxReps: _requiredInt(row, 3, 'max_reps'),
+          startingWeight: _requiredDouble(row, 4, 'starting_weight'),
+          increaseWeight: _requiredDouble(row, 5, 'increase_weight'),
+          decreaseWeight: _requiredDouble(row, 6, 'decrease_weight'),
+        ),
+      );
+    }
+  }
+
+  final workoutExercises = <BackupWorkoutExercise>[];
+  final linksRows = excel.tables['WorkoutExercises']?.rows;
+  if (linksRows == null) {
+    warnings.add(
+      'WorkoutExercises sayfası bulunamadı; hareket bağlantıları aktarılmayacak.',
+    );
+  } else {
+    if (!_sheetHasColumns(excel, 'WorkoutExercises', [
+      'workout_id',
+      'exercise_id',
+      'sort_order',
+    ])) {
+      throw const FormatException(
+        'WorkoutExercises sayfasındaki sütun sırası desteklenmiyor.',
+      );
+    }
+    final seenLinks = <String>{};
+    for (final row in linksRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      final workoutId = _requiredInt(row, 0, 'WorkoutExercises.workout_id');
+      final exerciseId = _requiredInt(row, 1, 'WorkoutExercises.exercise_id');
+      final key = '$workoutId:$exerciseId';
+      if (!workoutIds.contains(workoutId) ||
+          !exerciseIds.contains(exerciseId) ||
+          !seenLinks.add(key)) {
+        throw FormatException('Workout-hareket bağlantısı geçersiz: $key');
+      }
+      workoutExercises.add(
+        BackupWorkoutExercise(
+          sourceWorkoutId: workoutId,
+          sourceExerciseId: exerciseId,
+          sortOrder:
+              _cellInt(row.length > 2 ? row[2] : null) ??
+              workoutExercises.length,
+        ),
+      );
+    }
+  }
+
+  final sessions = <BackupSession>[];
+  final sessionIds = <int>{};
+  final sessionsRows = excel.tables['Sessions']?.rows;
+  final sessionsHeaders = sessionsRows?.isNotEmpty == true
+      ? sessionsRows!.first.map(_cellText).toList()
+      : <String>[];
+  if (sessionsRows == null ||
+      !_sheetHasColumns(excel, 'Sessions', [
+        'session_id',
+        'workout_id',
+        'started_at',
+        'completed_at',
+      ])) {
+    warnings.add(
+      'Sessions sayfası eksik veya uyumsuz; antrenman geçmişi aktarılamayacak.',
+    );
+  } else {
+    for (final row in sessionsRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      final id = _requiredInt(row, 0, 'session_id');
+      final workoutId = _requiredInt(row, 1, 'Sessions.workout_id');
+      if (!sessionIds.add(id) || !workoutIds.contains(workoutId)) {
+        throw FormatException('Oturum satırı geçersiz veya tekrarlı: $id');
+      }
+      final startedAt = _requiredDate(row, 2, 'started_at');
+      final completedText = _cellValueAt(row, 3)?.trim() ?? '';
+      final snapshotColumn = sessionsHeaders.indexOf('snapshot_json');
+      final snapshotJson = _validatedJsonObject(
+        snapshotColumn < 0 ? '{}' : _cellValueAt(row, snapshotColumn) ?? '{}',
+        'Sessions.snapshot_json',
+      );
+      final snapshot = jsonDecode(snapshotJson) as Map<String, dynamic>;
+      if (!snapshot.containsKey('workoutWeek') &&
+          sourceProfileCreatedAt != null) {
+        snapshot['workoutWeek'] = _weekNumber(
+          sourceProfileCreatedAt,
+          startedAt,
+        );
+      }
+      sessions.add(
+        BackupSession(
+          sourceId: id,
+          sourceWorkoutId: workoutId,
+          startedAt: startedAt,
+          completedAt: completedText.isEmpty
+              ? null
+              : DateTime.tryParse(completedText),
+          snapshotJson: jsonEncode(snapshot),
+        ),
+      );
+      if (completedText.isNotEmpty && sessions.last.completedAt == null) {
+        throw FormatException('completed_at tarihi okunamadı: $completedText');
+      }
+    }
+  }
+
+  final settingsRows = excel.tables['Settings']?.rows;
+  if (settingsRows != null) {
+    if (!_sheetHasColumns(excel, 'Settings', ['key', 'value'])) {
+      throw const FormatException(
+        'Settings sayfasındaki sütun sırası desteklenmiyor.',
+      );
+    }
+    for (final row in settingsRows.skip(1)) {
+      if (_cellValueAt(row, 0) != 'format_version') continue;
+      final version = _cellInt(row.length > 1 ? row[1] : null);
+      if (version == null || version < 1 || version > 2) {
+        throw FormatException(
+          'Yedek biçimi desteklenmiyor: ${_cellValueAt(row, 1) ?? 'bilinmiyor'}',
+        );
+      }
+    }
+  }
+
+  final setLogs = <BackupSetLog>[];
+  final setRows = excel.tables['Set Details']?.rows;
+  final setHeaders = setRows?.isNotEmpty == true
+      ? setRows!.first.map(_cellText).toList()
+      : <String>[];
+  if (setRows == null ||
+      !_sheetHasColumns(excel, 'Set Details', [
+        'session_id',
+        'exercise_id',
+        'set_index',
+        'reps',
+        'performed_weight',
+        'calculated_weight',
+      ]) ||
+      !setHeaders.contains('completed')) {
+    warnings.add(
+      'Set Details sayfası eksik veya uyumsuz; set geçmişi aktarılamayacak.',
+    );
+  } else {
+    final headers = setHeaders;
+    int column(String name) {
+      final index = headers.indexOf(name);
+      if (index < 0) throw FormatException('Set Details alanı eksik: $name');
+      return index;
+    }
+
+    final sessionColumn = column('session_id');
+    final exerciseColumn = column('exercise_id');
+    final indexColumn = column('set_index');
+    final repsColumn = column('reps');
+    final weightColumn = column('performed_weight');
+    final calculatedWeightColumn = column('calculated_weight');
+    final completedColumn = column('completed');
+    final snapshotColumn = headers.indexOf('rule_snapshot_json');
+    final uniqueSetRows = <String>{};
+    for (final row in setRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      final sessionId = _requiredInt(
+        row,
+        sessionColumn,
+        'Set Details.session_id',
+      );
+      final exerciseId = _requiredInt(
+        row,
+        exerciseColumn,
+        'Set Details.exercise_id',
+      );
+      final setIndex = _requiredInt(row, indexColumn, 'set_index');
+      final repsText = _cellValueAt(row, repsColumn)?.trim() ?? '';
+      final weightText = _cellValueAt(row, weightColumn)?.trim() ?? '';
+      final rowKey = '$sessionId:$exerciseId:$setIndex';
+      if (!sessionIds.contains(sessionId) ||
+          !exerciseIds.contains(exerciseId) ||
+          !uniqueSetRows.add(rowKey)) {
+        throw FormatException('Set kaydı eşleşmesi geçersiz: $rowKey');
+      }
+      if (repsText.isNotEmpty && int.tryParse(repsText) == null) {
+        throw FormatException('Tekrar sayısı sayı olmalı: $repsText');
+      }
+      if (weightText.isNotEmpty && double.tryParse(weightText) == null) {
+        throw FormatException('Ağırlık sayı olmalı: $weightText');
+      }
+      setLogs.add(
+        BackupSetLog(
+          sourceSessionId: sessionId,
+          sourceExerciseId: exerciseId,
+          setIndex: setIndex,
+          reps: repsText.isEmpty ? null : int.tryParse(repsText),
+          performedWeight: weightText.isEmpty
+              ? null
+              : double.tryParse(weightText),
+          calculatedWeight: _requiredDouble(
+            row,
+            calculatedWeightColumn,
+            'calculated_weight',
+          ),
+          ruleSnapshotJson: snapshotColumn < 0
+              ? '{}'
+              : _validatedJsonObject(
+                  _cellValueAt(row, snapshotColumn) ?? '{}',
+                  'Set Details.rule_snapshot_json',
+                ),
+          completed: _requiredBool(row, completedColumn, 'completed'),
+        ),
+      );
+    }
+  }
+
+  final measurements = <BackupMeasurement>[];
+  final measurementRows = excel.tables['Measurements']?.rows;
+  if (measurementRows != null) {
+    if (!_sheetHasColumns(excel, 'Measurements', [
+      'measured_at',
+      'values_json',
+    ])) {
+      throw const FormatException(
+        'Measurements sayfasındaki sütun sırası desteklenmiyor.',
+      );
+    }
+    for (final row in measurementRows.skip(1)) {
+      if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
+      measurements.add(
+        BackupMeasurement(
+          measuredAt: _requiredDate(row, 0, 'measured_at'),
+          valuesJson: _validatedJsonObject(
+            _cellValueAt(row, 1) ?? '{}',
+            'Measurements.values_json',
+          ),
+        ),
+      );
+    }
+  } else {
+    warnings.add('Measurements sayfası yok; ölçüm kayıtları aktarılamayacak.');
+  }
+
+  return ParsedProfileBackup(
+    sourceName: sourceName,
+    data: ProfileBackupData(
+      workouts: workouts,
+      exercises: exercises,
+      rules: rules,
+      workoutExercises: workoutExercises,
+      sessions: sessions,
+      setLogs: setLogs,
+      measurements: measurements,
+    ),
+    warnings: warnings,
+  );
+}
 
 Future<String?> _saveBackupFile({
   required String fileName,
@@ -1876,9 +2366,28 @@ Future<void> _exportProfile(
   AppDatabase db,
   Profile profile, [
   BuildContext? context,
+  bool automatic = false,
 ]) async {
   try {
     final excel = Excel.createExcel();
+    excel['Program'].appendRow([
+      TextCellValue('program_type'),
+      TextCellValue('profile_created_at'),
+      TextCellValue('week_progression'),
+    ]);
+    excel['Program'].appendRow([
+      TextCellValue('workout_cycle'),
+      TextCellValue(profile.createdAt.toIso8601String()),
+      TextCellValue('advance_after_all_workouts_complete'),
+    ]);
+
+    final settingsSheet = excel['Settings'];
+    settingsSheet.appendRow([TextCellValue('key'), TextCellValue('value')]);
+    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(2)]);
+    settingsSheet.appendRow([
+      TextCellValue('exported_at'),
+      TextCellValue(DateTime.now().toIso8601String()),
+    ]);
 
     final profilesSheet = excel['Profiles'];
     profilesSheet.appendRow([
@@ -1979,6 +2488,7 @@ Future<void> _exportProfile(
       TextCellValue('workout_id'),
       TextCellValue('started_at'),
       TextCellValue('completed_at'),
+      TextCellValue('snapshot_json'),
     ]);
     for (final session in sessions) {
       sessionsSheet.appendRow([
@@ -1986,6 +2496,7 @@ Future<void> _exportProfile(
         IntCellValue(session.workoutId),
         TextCellValue(session.startedAt.toIso8601String()),
         TextCellValue(session.completedAt?.toIso8601String() ?? ''),
+        TextCellValue(session.snapshotJson),
       ]);
     }
 
@@ -1997,6 +2508,7 @@ Future<void> _exportProfile(
       TextCellValue('reps'),
       TextCellValue('performed_weight'),
       TextCellValue('calculated_weight'),
+      TextCellValue('rule_snapshot_json'),
       TextCellValue('completed'),
     ]);
     for (final session in sessions) {
@@ -2011,27 +2523,60 @@ Future<void> _exportProfile(
               ? null
               : DoubleCellValue(log.performedWeight!),
           DoubleCellValue(log.calculatedWeight),
+          TextCellValue(log.ruleSnapshotJson),
           TextCellValue(log.completed ? 'true' : 'false'),
         ]);
       }
     }
 
-    final bytes = Uint8List.fromList(
-      excel.save(fileName: 'fitness_tracker_${profile.name}.xlsx') ?? [],
+    final measurementsSheet = excel['Measurements'];
+    measurementsSheet.appendRow([
+      TextCellValue('measured_at'),
+      TextCellValue('values_json'),
+    ]);
+    final measurements = await (db.select(
+      db.bodyMeasurements,
+    )..where((item) => item.profileId.equals(profile.id))).get();
+    for (final measurement in measurements) {
+      measurementsSheet.appendRow([
+        TextCellValue(measurement.measuredAt.toIso8601String()),
+        TextCellValue(measurement.valuesJson),
+      ]);
+    }
+
+    final fileProfileName = profile.name.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
     );
-    final savedLocation = await _saveBackupFile(
-      fileName:
-          'fitness_tracker_${profile.name}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.xlsx',
-      mimeType: _excelMimeType,
-      bytes: bytes,
+    final encoded = excel.save(
+      fileName: 'fitness_tracker_$fileProfileName.xlsx',
     );
+    if (encoded == null || encoded.isEmpty) {
+      throw StateError('Excel yedeği oluşturulamadı.');
+    }
+    final bytes = Uint8List.fromList(encoded);
+    final fileName =
+        'fitness_tracker_${fileProfileName}_${DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now())}.xlsx';
+    final savedLocation = automatic
+        ? await _fileAccessChannel.invokeMethod<String>('saveAutoExcelBackup', {
+            'fileName': fileName,
+            'mimeType': _excelMimeType,
+            'bytes': bytes,
+          })
+        : await _saveBackupFile(
+            fileName: fileName,
+            mimeType: _excelMimeType,
+            bytes: bytes,
+          );
     if (context != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             savedLocation == null
-                ? 'Kayıt iptal edildi'
-                : 'Excel yedeği kaydedildi: $savedLocation',
+                ? (automatic
+                      ? 'Otomatik Excel yedeği kaydedilemedi'
+                      : 'Kayıt iptal edildi')
+                : '${automatic ? 'Otomatik Excel yedeği' : 'Excel yedeği'} kaydedildi: $savedLocation',
           ),
         ),
       );
@@ -2045,8 +2590,9 @@ Future<void> _exportProfile(
   }
 }
 
-Future<void> _exportSqliteBackup(BuildContext context) async {
+Future<void> _exportSqliteBackup(AppDatabase db, BuildContext context) async {
   try {
+    await db.customStatement('PRAGMA wal_checkpoint(FULL)');
     final directory = await getApplicationDocumentsDirectory();
     final source = File('${directory.path}/fitness_tracker.sqlite');
     if (!await source.exists()) {
@@ -2079,6 +2625,223 @@ Future<void> _exportSqliteBackup(BuildContext context) async {
   }
 }
 
+Future<_ProfileImportMode?> _chooseProfileImportMode(
+  BuildContext context,
+  ParsedProfileBackup backup,
+) {
+  var selected = _ProfileImportMode.full;
+  final data = backup.data;
+  return showDialog<_ProfileImportMode>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: const Text('İçe aktarma seçenekleri'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${backup.sourceName} yedeği\n'
+                  '${data.workouts.length} workout • '
+                  '${data.exercises.length} hareket • '
+                  '${data.sessions.length} oturum • '
+                  '${data.setLogs.length} set',
+                ),
+                const SizedBox(height: 12),
+                if (backup.warnings.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      backup.warnings.join('\n'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                RadioGroup<_ProfileImportMode>(
+                  groupValue: selected,
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selected = value);
+                    }
+                  },
+                  child: Column(
+                    children: [
+                      const RadioListTile<_ProfileImportMode>(
+                        contentPadding: EdgeInsets.zero,
+                        value: _ProfileImportMode.full,
+                        title: Text('Tam aktarım'),
+                        subtitle: Text(
+                          'Workoutlar, hareketler, kurallar, geçmiş ve ölçümler',
+                        ),
+                      ),
+                      const RadioListTile<_ProfileImportMode>(
+                        contentPadding: EdgeInsets.zero,
+                        value: _ProfileImportMode.movementsOnly,
+                        title: Text('Yalnızca hareketler ve kurallar'),
+                        subtitle: Text('Workoutlar ve geçmiş boş kalır'),
+                      ),
+                      const RadioListTile<_ProfileImportMode>(
+                        contentPadding: EdgeInsets.zero,
+                        value: _ProfileImportMode.structureOnly,
+                        title: Text('Workout yapısı ve hareketler'),
+                        subtitle: Text('Geçmiş ve ölçümler aktarılmaz'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Devam edersen seçili profilin mevcut workout, hareket ve geçmiş verileri seçeneğe göre değiştirilir. Profil adı korunur.',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, selected),
+            child: const Text('Seçeneği belirle'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<({String sheetName, int columnIndex, bool firstRowIsHeader})?>
+_mapExternalWorkbook(BuildContext context, Excel excel) async {
+  final nonEmptySheets = excel.tables.entries
+      .where((entry) => entry.value.rows.isNotEmpty)
+      .toList();
+  if (nonEmptySheets.isEmpty) {
+    throw const FormatException('Excel dosyasında kullanılabilir sayfa yok.');
+  }
+  var selectedSheet = nonEmptySheets.first.key;
+  var selectedColumn = 0;
+  var firstRowIsHeader = true;
+  final mapping =
+      await showDialog<
+        ({String sheetName, int columnIndex, bool firstRowIsHeader})
+      >(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final rows = excel.tables[selectedSheet]!.rows;
+            final headers = rows.first;
+            if (selectedColumn >= headers.length) selectedColumn = 0;
+            String headerLabel(int index) {
+              final label = firstRowIsHeader
+                  ? _cellText(headers[index]).trim()
+                  : '';
+              return label.isEmpty ? 'Sütun ${index + 1}' : label;
+            }
+
+            final previewRowIndex = firstRowIsHeader ? 1 : 0;
+            final previewValue = rows.length > previewRowIndex
+                ? _cellValueAt(rows[previewRowIndex], selectedColumn) ?? ''
+                : '';
+            return AlertDialog(
+              title: const Text('Harici Excel eşlemesi'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Bu dosya uygulama yedeği biçiminde değil. Yalnızca hareket adları aktarılabilir; workout, kural, set geçmişi ve ölçüm sütunları otomatik yorumlanmayacak.',
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(selectedSheet),
+                      initialValue: selectedSheet,
+                      decoration: const InputDecoration(labelText: 'Sayfa'),
+                      items: [
+                        for (final entry in nonEmptySheets)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.key),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() {
+                          selectedSheet = value;
+                          selectedColumn = 0;
+                        });
+                      },
+                    ),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey('$selectedSheet-$selectedColumn'),
+                      initialValue: headers.isEmpty ? null : selectedColumn,
+                      decoration: const InputDecoration(
+                        labelText: 'Hareket adı sütunu',
+                      ),
+                      items: [
+                        for (var index = 0; index < headers.length; index++)
+                          DropdownMenuItem(
+                            value: index,
+                            child: Text(headerLabel(index)),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedColumn = value);
+                        }
+                      },
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: firstRowIsHeader,
+                      onChanged: (value) => setDialogState(
+                        () => firstRowIsHeader = value ?? firstRowIsHeader,
+                      ),
+                      title: const Text('İlk satır sütun başlıkları içeriyor'),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Örnek değer: $previewValue'),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('İptal'),
+                ),
+                FilledButton(
+                  onPressed: headers.isEmpty
+                      ? null
+                      : () => Navigator.pop(dialogContext, (
+                          sheetName: selectedSheet,
+                          columnIndex: selectedColumn,
+                          firstRowIsHeader: firstRowIsHeader,
+                        )),
+                  child: const Text('Sütunu eşle'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+  return mapping;
+}
+
 Future<void> _importProfile(
   BuildContext context,
   AppDatabase db,
@@ -2098,128 +2861,102 @@ Future<void> _importProfile(
       return;
     }
     final excel = Excel.decodeBytes(bytes);
-    final required = [
-      'Profiles',
-      'Workouts',
-      'Exercises',
-      'Rules',
-      'Sessions',
-      'Set Details',
-    ];
-    final missing = required
-        .where((name) => !excel.tables.containsKey(name))
-        .toList();
-    if (missing.isNotEmpty) {
+    final backup = parseFitnessBackup(excel);
+    if (!context.mounted) return;
+    if (backup == null) {
+      final mapping = await _mapExternalWorkbook(context, excel);
+      if (mapping == null || !context.mounted) return;
+      final sourceRows = excel.tables[mapping.sheetName]!.rows;
+      final rows = sourceRows.skip(mapping.firstRowIsHeader ? 1 : 0);
+      final names = <String>{};
+      for (final row in rows) {
+        final name = _cellValueAt(row, mapping.columnIndex)?.trim() ?? '';
+        if (name.isNotEmpty) names.add(name);
+      }
+      if (names.isEmpty) {
+        throw const FormatException('Eşlenen sütunda hareket adı bulunamadı.');
+      }
+      final existingExercises = await (db.select(
+        db.exercises,
+      )..where((exercise) => exercise.profileId.equals(profile.id))).get();
       if (!context.mounted) return;
-      await showDialog<void>(
+      final existingNames = existingExercises
+          .map((exercise) => exercise.name.toLowerCase())
+          .toSet();
+      final newNames = names
+          .where((name) => !existingNames.contains(name.toLowerCase()))
+          .toList();
+      final accepted = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Dosya doğrulanamadı'),
-          content: Text('Eksik sayfalar: ${missing.join(', ')}'),
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Harici dosyayı içe aktar'),
+          content: Text(
+            '${names.length} hareket adı bulundu; ${newNames.length} yeni hareket eklenecek.\n\nWorkoutlar, kurallar, set geçmişi ve ölçümler eşlenmediği için aktarılmayacak. Mevcut veriler silinmeyecek.',
+          ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Kapat'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Hareketleri ekle'),
             ),
           ],
         ),
       );
+      if (accepted != true) return;
+      for (final name in newNames) {
+        await db.createExercise(profile.id, name);
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${newNames.length} hareket eklendi')),
+        );
+      }
       return;
     }
 
-    final profilesRows = excel.tables['Profiles']!.rows;
-    final workoutRows = excel.tables['Workouts']!.rows;
-    final exerciseRows = excel.tables['Exercises']!.rows;
-    final setRows = excel.tables['Set Details']!.rows;
-    final importedName = profilesRows.length > 1
-        ? _cellText(profilesRows[1][1])
-        : 'İçe aktarılan profil';
-    if (!context.mounted) return;
-    final accepted = await showDialog<bool>(
+    final mode = await _chooseProfileImportMode(context, backup);
+    if (mode == null || !context.mounted) return;
+    final includeWorkouts = mode != _ProfileImportMode.movementsOnly;
+    final includeHistory = mode == _ProfileImportMode.full;
+    final modeName = switch (mode) {
+      _ProfileImportMode.full => 'tam aktarım',
+      _ProfileImportMode.movementsOnly => 'yalnızca hareketler ve kurallar',
+      _ProfileImportMode.structureOnly => 'workout yapısı ve hareketler',
+    };
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('İçe aktarma önizleme'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mevcut veriler değiştirilecek'),
         content: Text(
-          '$importedName yedeği\n${workoutRows.length - 1} workout • ${exerciseRows.length - 1} hareket • ${setRows.length - 1} set\n\nVeriler "${profile.name}" profiline aktarılacak; profil adı korunacak.',
+          '"${profile.name}" profilindeki mevcut içerik silinip "${backup.sourceName}" yedeğinden $modeName aktarılacak. Profil adı korunacak.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('İptal'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Vazgeç'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Mevcut profili değiştir'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sil ve içe aktar'),
           ),
         ],
       ),
     );
-    if (accepted != true) return;
+    if (confirmed != true) return;
 
-    await db.clearProfileData(profile.id);
-    final newProfileId = profile.id;
-
-    final workoutIdMap = <int, int>{};
-    final workoutSheet = excel.tables['Workouts']!.rows;
-    for (var i = 1; i < workoutSheet.length; i++) {
-      final row = workoutSheet[i];
-      final oldId = _cellInt(row.length > 0 ? row[0] : null);
-      final name = row.length > 2 ? _cellText(row[2]) : '';
-      if (oldId != null && name.isNotEmpty) {
-        workoutIdMap[oldId] = await db.createWorkout(newProfileId, name);
-      }
-    }
-
-    final exerciseIdMap = <int, int>{};
-    final exerciseSheet = excel.tables['Exercises']!.rows;
-    for (var i = 1; i < exerciseSheet.length; i++) {
-      final row = exerciseSheet[i];
-      final oldId = _cellInt(row.length > 0 ? row[0] : null);
-      final name = row.length > 2 ? _cellText(row[2]) : '';
-      if (oldId != null && name.isNotEmpty) {
-        exerciseIdMap[oldId] = await db.createExercise(newProfileId, name);
-      }
-    }
-
-    final ruleSheet = excel.tables['Rules']!.rows;
-    for (var i = 1; i < ruleSheet.length; i++) {
-      final row = ruleSheet[i];
-      final oldExerciseId = _cellInt(row.length > 0 ? row[0] : null);
-      final newExerciseId = oldExerciseId == null
-          ? null
-          : exerciseIdMap[oldExerciseId];
-      if (newExerciseId != null) {
-        await db.saveRule(
-          exerciseId: newExerciseId,
-          setCount: _cellInt(row.length > 1 ? row[1] : null) ?? 3,
-          minReps: _cellInt(row.length > 2 ? row[2] : null) ?? 8,
-          maxReps: _cellInt(row.length > 3 ? row[3] : null) ?? 12,
-          startingWeight: _cellDouble(row.length > 4 ? row[4] : null) ?? 0,
-          increaseWeight: _cellDouble(row.length > 5 ? row[5] : null) ?? 2.5,
-          decreaseWeight: _cellDouble(row.length > 6 ? row[6] : null) ?? 2.5,
-        );
-      }
-    }
-
-    final linkSheet = excel.tables['WorkoutExercises']?.rows ?? [];
-    for (var i = 1; i < linkSheet.length; i++) {
-      final row = linkSheet[i];
-      final oldWorkoutId = _cellInt(row.length > 0 ? row[0] : null);
-      final oldExerciseId = _cellInt(row.length > 1 ? row[1] : null);
-      final workoutId = oldWorkoutId == null
-          ? null
-          : workoutIdMap[oldWorkoutId];
-      final exerciseId = oldExerciseId == null
-          ? null
-          : exerciseIdMap[oldExerciseId];
-      if (workoutId != null && exerciseId != null) {
-        await db.addExerciseToWorkout(workoutId, exerciseId);
-      }
-    }
+    await db.importProfileBackup(
+      profileId: profile.id,
+      backup: backup.data,
+      includeWorkouts: includeWorkouts,
+      includeHistory: includeHistory,
+    );
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('İçe aktarma tamamlandı')));
+      ).showSnackBar(SnackBar(content: Text('$modeName tamamlandı')));
     }
   } catch (error) {
     if (context.mounted) {
