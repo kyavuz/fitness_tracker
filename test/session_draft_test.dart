@@ -75,6 +75,44 @@ void main() {
     expect(await db.latestUnfinishedSession(profileId), isNull);
   });
 
+  test(
+    'missing reps in a set count as zero when calculating next weight',
+    () async {
+      final profileId = await db.createProfile('Test');
+      final workoutId = await db.createWorkout(profileId, 'Workout A');
+      final exerciseId = await db.createExercise(profileId, 'Squat');
+      await db.addExerciseToWorkout(workoutId, exerciseId);
+      await db.saveRule(
+        exerciseId: exerciseId,
+        setCount: 3,
+        minReps: 8,
+        maxReps: 12,
+        startingWeight: 40,
+        increaseWeight: 2.5,
+        decreaseWeight: 2.5,
+      );
+      final sessionId = await db.createWorkoutSession(
+        profileId: profileId,
+        workoutId: workoutId,
+      );
+      for (var setIndex = 0; setIndex < 2; setIndex++) {
+        await db.updateSessionSet(
+          sessionId: sessionId,
+          exerciseId: exerciseId,
+          setIndex: setIndex,
+          reps: 12,
+          performedWeight: 50,
+          repsText: '12',
+          weightText: '50',
+        );
+      }
+
+      await db.completeWorkoutSession(sessionId);
+
+      expect(await db.calculatedWeightFor(exerciseId), 50);
+    },
+  );
+
   test('discarding a draft removes it and its saved sets', () async {
     final profileId = await db.createProfile('Test');
     final workoutId = await db.createWorkout(profileId, 'Workout A');
@@ -139,6 +177,78 @@ void main() {
     );
   });
 
+  test(
+    'latest exercise performance uses the most recently edited prior session',
+    () async {
+      final profileId = await db.createProfile('Test');
+      final firstWorkoutId = await db.createWorkout(profileId, 'Workout A');
+      final secondWorkoutId = await db.createWorkout(profileId, 'Workout B');
+      final exerciseId = await db.createExercise(profileId, 'Hammer curl');
+      await db.addExerciseToWorkout(firstWorkoutId, exerciseId);
+      await db.addExerciseToWorkout(secondWorkoutId, exerciseId);
+      await db.saveRule(
+        exerciseId: exerciseId,
+        setCount: 2,
+        minReps: 8,
+        maxReps: 12,
+        startingWeight: 10,
+        increaseWeight: 2,
+        decreaseWeight: 2,
+      );
+
+      final olderSessionId = await db.createWorkoutSession(
+        profileId: profileId,
+        workoutId: firstWorkoutId,
+      );
+      final newerSessionId = await db.createWorkoutSession(
+        profileId: profileId,
+        workoutId: secondWorkoutId,
+      );
+      final currentSessionId = await db.createWorkoutSession(
+        profileId: profileId,
+        workoutId: secondWorkoutId,
+      );
+      for (final (sessionId, repsBySet) in [
+        (olderSessionId, [8, 7]),
+        (newerSessionId, [10, 9]),
+        (currentSessionId, [12, 11]),
+      ]) {
+        for (var setIndex = 0; setIndex < repsBySet.length; setIndex++) {
+          await db.updateSessionSet(
+            sessionId: sessionId,
+            exerciseId: exerciseId,
+            setIndex: setIndex,
+            reps: repsBySet[setIndex],
+            performedWeight: 10,
+            repsText: '${repsBySet[setIndex]}',
+            weightText: '10',
+          );
+        }
+      }
+
+      await db.customStatement(
+        'UPDATE set_logs SET last_updated_at = ? WHERE session_id = ?',
+        [2200000000, olderSessionId],
+      );
+      await db.customStatement(
+        'UPDATE set_logs SET last_updated_at = ? WHERE session_id = ?',
+        [2100000000, newerSessionId],
+      );
+
+      final previous = await db.latestExercisePerformances(
+        profileId: profileId,
+        exerciseIds: {exerciseId},
+        excludedSessionId: currentSessionId,
+      );
+
+      expect(previous[exerciseId]?.repsBySet, {0: 8, 1: 7});
+      expect(
+        previous[exerciseId]?.performedAt,
+        DateTime.fromMillisecondsSinceEpoch(2200000000 * 1000),
+      );
+    },
+  );
+
   test('schema upgrade moves comments out of workout exercise links', () async {
     final directory = await Directory.systemTemp.createTemp(
       'fitness_tracker_migration_',
@@ -167,6 +277,9 @@ void main() {
         ['Old shared note', originalLink.id],
       );
       await oldDatabase.customStatement('DROP TABLE session_exercise_notes');
+      await oldDatabase.customStatement(
+        'ALTER TABLE set_logs DROP COLUMN last_updated_at',
+      );
       await oldDatabase.customStatement('PRAGMA user_version = 2');
       await oldDatabase.close();
       oldDatabaseOpen = false;
@@ -190,6 +303,15 @@ void main() {
               .select(upgradedDatabase.sessionExerciseNotes)
               .get(),
           isEmpty,
+        );
+        final setLogColumns = await upgradedDatabase
+            .customSelect('PRAGMA table_info("set_logs")')
+            .get();
+        expect(
+          setLogColumns.any(
+            (row) => row.read<String>('name') == 'last_updated_at',
+          ),
+          isTrue,
         );
       } finally {
         await upgradedDatabase.close();

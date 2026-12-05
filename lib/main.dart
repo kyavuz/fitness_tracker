@@ -1168,6 +1168,7 @@ class _SessionPageState extends ConsumerState<SessionPage>
     with WidgetsBindingObserver {
   final Map<String, TextEditingController> reps = {};
   final Map<String, TextEditingController> weights = {};
+  late Future<Map<int, ExerciseLastPerformance>> _previousPerformances;
   Future<void> _pendingSave = Future<void>.value();
   Object? _lastSaveError;
   bool saving = false;
@@ -1178,6 +1179,19 @@ class _SessionPageState extends ConsumerState<SessionPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _previousPerformances = _loadPreviousPerformances();
+  }
+
+  Future<Map<int, ExerciseLastPerformance>> _loadPreviousPerformances() async {
+    final db = ref.read(databaseProvider);
+    final links = await (db.select(
+      db.workoutExercises,
+    )..where((link) => link.workoutId.equals(widget.workout.id))).get();
+    return db.latestExercisePerformances(
+      profileId: widget.profile.id,
+      exerciseIds: links.map((link) => link.exerciseId).toSet(),
+      excludedSessionId: widget.sessionId,
+    );
   }
 
   @override
@@ -1224,20 +1238,48 @@ class _SessionPageState extends ConsumerState<SessionPage>
               return const Center(
                 child: Text('Önce workouta hareket ekleyin.'),
               );
-            return ListView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-              itemCount: links.length,
-              itemBuilder: (_, index) => FutureBuilder<Exercise?>(
-                future:
-                    (db.select(db.exercises)
-                          ..where((e) => e.id.equals(links[index].exerciseId)))
-                        .getSingleOrNull(),
-                builder: (_, exerciseSnapshot) {
-                  final exercise = exerciseSnapshot.data;
-                  if (exercise == null) return const SizedBox.shrink();
-                  return _exerciseCard(db, exercise);
-                },
-              ),
+            return FutureBuilder<Map<int, ExerciseLastPerformance>>(
+              future: _previousPerformances,
+              builder: (context, performanceSnapshot) {
+                if (performanceSnapshot.hasError) {
+                  return Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text('Son kayıtlar yüklenemedi.'),
+                            ),
+                            TextButton(
+                              onPressed: () => setState(
+                                () => _previousPerformances =
+                                    _loadPreviousPerformances(),
+                              ),
+                              child: const Text('Yeniden dene'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: _sessionExerciseList(db, links, const {}),
+                      ),
+                    ],
+                  );
+                }
+                if (!performanceSnapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return _sessionExerciseList(
+                  db,
+                  links,
+                  performanceSnapshot.data!,
+                );
+              },
             );
           },
         ),
@@ -1261,6 +1303,28 @@ class _SessionPageState extends ConsumerState<SessionPage>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _sessionExerciseList(
+    AppDatabase db,
+    List<WorkoutExercise> links,
+    Map<int, ExerciseLastPerformance> previousPerformances,
+  ) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      itemCount: links.length,
+      itemBuilder: (_, index) => FutureBuilder<Exercise?>(
+        future:
+            (db.select(db.exercises)
+                  ..where((e) => e.id.equals(links[index].exerciseId)))
+                .getSingleOrNull(),
+        builder: (_, exerciseSnapshot) {
+          final exercise = exerciseSnapshot.data;
+          if (exercise == null) return const SizedBox.shrink();
+          return _exerciseCard(db, exercise, previousPerformances[exercise.id]);
+        },
       ),
     );
   }
@@ -1346,7 +1410,11 @@ class _SessionPageState extends ConsumerState<SessionPage>
     });
   }
 
-  Widget _exerciseCard(AppDatabase db, Exercise exercise) {
+  Widget _exerciseCard(
+    AppDatabase db,
+    Exercise exercise,
+    ExerciseLastPerformance? previousPerformance,
+  ) {
     return FutureBuilder<ExerciseRule?>(
       future: db.ruleForExercise(exercise.id),
       builder: (context, snapshot) {
@@ -1365,10 +1433,25 @@ class _SessionPageState extends ConsumerState<SessionPage>
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        exercise.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            exercise.name,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          if (previousPerformance != null)
+                            Text(
+                              'Son kayıt: ${DateFormat('d MMM').format(previousPerformance.performedAt)}',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                        ],
                       ),
                     ),
                     Container(
@@ -1524,8 +1607,13 @@ class _SessionPageState extends ConsumerState<SessionPage>
                                   keyboardType: TextInputType.number,
                                   onChanged: (_) =>
                                       _queueSetSave(db, exercise.id, setIndex),
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     labelText: 'Tekrar',
+                                    helperText: previousPerformance == null
+                                        ? null
+                                        : 'Son: ${previousPerformance.repsBySet[setIndex] ?? '—'} tekrar',
+                                    helperStyle: TextStyle(fontSize: 10),
+                                    helperMaxLines: 1,
                                     isDense: true,
                                     contentPadding: EdgeInsets.symmetric(
                                       horizontal: 10,
@@ -1773,7 +1861,6 @@ class SessionDetailPage extends ConsumerWidget {
                       ? ProgressionOutcome.unavailable
                       : classifyProgressionOutcome(
                           completedReps: exerciseLogs
-                              .where((log) => log.completed)
                               .map((log) => log.reps?.toDouble())
                               .toList(),
                           minReps: minReps,
@@ -2495,7 +2582,7 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
     for (final row in settingsRows.skip(1)) {
       if (_cellValueAt(row, 0) != 'format_version') continue;
       final version = _cellInt(row.length > 1 ? row[1] : null);
-      if (version == null || version < 1 || version > 3) {
+      if (version == null || version < 1 || version > 4) {
         throw FormatException(
           'Yedek biçimi desteklenmiyor: ${_cellValueAt(row, 1) ?? 'bilinmiyor'}',
         );
@@ -2537,6 +2624,7 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
     final calculatedWeightColumn = column('calculated_weight');
     final completedColumn = column('completed');
     final snapshotColumn = headers.indexOf('rule_snapshot_json');
+    final lastUpdatedAtColumn = headers.indexOf('last_updated_at');
     final uniqueSetRows = <String>{};
     for (final row in setRows.skip(1)) {
       if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
@@ -2586,6 +2674,16 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
                   'Set Details.rule_snapshot_json',
                 ),
           completed: _requiredBool(row, completedColumn, 'completed'),
+          lastUpdatedAt:
+              lastUpdatedAtColumn < 0 ||
+                  (_cellValueAt(row, lastUpdatedAtColumn)?.trim().isEmpty ??
+                      true)
+              ? null
+              : _requiredDate(
+                  row,
+                  lastUpdatedAtColumn,
+                  'Set Details.last_updated_at',
+                ),
         ),
       );
     }
@@ -2752,7 +2850,7 @@ Future<void> _exportProfile(
 
     final settingsSheet = excel['Settings'];
     settingsSheet.appendRow([TextCellValue('key'), TextCellValue('value')]);
-    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(3)]);
+    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(4)]);
     settingsSheet.appendRow([
       TextCellValue('exported_at'),
       TextCellValue(DateTime.now().toIso8601String()),
@@ -2901,6 +2999,7 @@ Future<void> _exportProfile(
       TextCellValue('calculated_weight'),
       TextCellValue('rule_snapshot_json'),
       TextCellValue('completed'),
+      TextCellValue('last_updated_at'),
     ]);
     for (final session in sessions) {
       final logs = await db.setLogsForSession(session.id);
@@ -2916,6 +3015,7 @@ Future<void> _exportProfile(
           DoubleCellValue(log.calculatedWeight),
           TextCellValue(log.ruleSnapshotJson),
           TextCellValue(log.completed ? 'true' : 'false'),
+          TextCellValue(log.lastUpdatedAt?.toIso8601String() ?? ''),
         ]);
       }
     }

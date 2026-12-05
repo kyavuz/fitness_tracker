@@ -5,10 +5,12 @@ ProgressionOutcome classifyProgressionOutcome({
   required int minReps,
   required int maxReps,
 }) {
-  final reps = completedReps.whereType<double>().toList();
-  if (reps.isEmpty) return ProgressionOutcome.unavailable;
+  final enteredReps = completedReps.whereType<double>().toList();
+  if (enteredReps.isEmpty) return ProgressionOutcome.unavailable;
 
-  final average = reps.reduce((a, b) => a + b) / reps.length;
+  final average =
+      completedReps.map((reps) => reps ?? 0).reduce((a, b) => a + b) /
+      completedReps.length;
   if (average < minReps) return ProgressionOutcome.unsuccessful;
   if (average >= maxReps) return ProgressionOutcome.successful;
   return ProgressionOutcome.unchanged;
@@ -37,8 +39,8 @@ ProgressionResult calculateProgression({
   required double increaseWeight,
   required double decreaseWeight,
 }) {
-  final reps = completedReps.whereType<double>().toList();
-  if (reps.isEmpty) {
+  final enteredReps = completedReps.whereType<double>().toList();
+  if (enteredReps.isEmpty) {
     return ProgressionResult(
       averageReps: 0,
       nextWeight: lastPerformedWeight > 0
@@ -48,7 +50,9 @@ ProgressionResult calculateProgression({
       decision: 'No completed sets',
     );
   }
-  final average = reps.reduce((a, b) => a + b) / reps.length;
+  final average =
+      completedReps.map((reps) => reps ?? 0).reduce((a, b) => a + b) /
+      completedReps.length;
   final base = lastPerformedWeight > 0 ? lastPerformedWeight : startingWeight;
   String decision;
   double next;
@@ -65,7 +69,7 @@ ProgressionResult calculateProgression({
   return ProgressionResult(
     averageReps: average,
     nextWeight: next,
-    evaluatedSetCount: '${reps.length} of ${completedReps.length}',
+    evaluatedSetCount: '${enteredReps.length} of ${completedReps.length}',
     decision: decision,
   );
 }

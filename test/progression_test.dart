@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fitness_tracker/progression.dart';
 
 void main() {
-  test('classifies progression outcomes using completed-set average', () {
+  test('classifies progression outcomes with missing sets counted as zero', () {
     expect(
       classifyProgressionOutcome(
         completedReps: [15, 15, 15],
@@ -24,6 +24,14 @@ void main() {
         completedReps: [12, null, 14],
         minReps: 12,
         maxReps: 15,
+      ),
+      ProgressionOutcome.unsuccessful,
+    );
+    expect(
+      classifyProgressionOutcome(
+        completedReps: [12, 12, null],
+        minReps: 8,
+        maxReps: 12,
       ),
       ProgressionOutcome.unchanged,
     );
@@ -81,7 +89,7 @@ void main() {
     expect(result.nextWeight, 65);
   });
 
-  test('ignores incomplete sets in the average', () {
+  test('counts incomplete sets as zero in the average', () {
     final result = calculateProgression(
       completedReps: [15, null, 15],
       lastPerformedWeight: 60,
@@ -91,7 +99,8 @@ void main() {
       increaseWeight: 5,
       decreaseWeight: 2.5,
     );
-    expect(result.averageReps, 15);
+    expect(result.averageReps, 10);
     expect(result.evaluatedSetCount, '2 of 3');
+    expect(result.nextWeight, 57.5);
   });
 }

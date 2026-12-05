@@ -2466,6 +2466,18 @@ class $SetLogsTable extends SetLogs with TableInfo<$SetLogsTable, SetLog> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _lastUpdatedAtMeta = const VerificationMeta(
+    'lastUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastUpdatedAt =
+      GeneratedColumn<DateTime>(
+        'last_updated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2477,6 +2489,7 @@ class $SetLogsTable extends SetLogs with TableInfo<$SetLogsTable, SetLog> {
     calculatedWeight,
     ruleSnapshotJson,
     completed,
+    lastUpdatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2558,6 +2571,15 @@ class $SetLogsTable extends SetLogs with TableInfo<$SetLogsTable, SetLog> {
         completed.isAcceptableOrUnknown(data['completed']!, _completedMeta),
       );
     }
+    if (data.containsKey('last_updated_at')) {
+      context.handle(
+        _lastUpdatedAtMeta,
+        lastUpdatedAt.isAcceptableOrUnknown(
+          data['last_updated_at']!,
+          _lastUpdatedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2603,6 +2625,10 @@ class $SetLogsTable extends SetLogs with TableInfo<$SetLogsTable, SetLog> {
         DriftSqlType.bool,
         data['${effectivePrefix}completed'],
       )!,
+      lastUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_updated_at'],
+      ),
     );
   }
 
@@ -2622,6 +2648,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
   final double calculatedWeight;
   final String ruleSnapshotJson;
   final bool completed;
+  final DateTime? lastUpdatedAt;
   const SetLog({
     required this.id,
     required this.sessionId,
@@ -2632,6 +2659,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
     required this.calculatedWeight,
     required this.ruleSnapshotJson,
     required this.completed,
+    this.lastUpdatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2649,6 +2677,9 @@ class SetLog extends DataClass implements Insertable<SetLog> {
     map['calculated_weight'] = Variable<double>(calculatedWeight);
     map['rule_snapshot_json'] = Variable<String>(ruleSnapshotJson);
     map['completed'] = Variable<bool>(completed);
+    if (!nullToAbsent || lastUpdatedAt != null) {
+      map['last_updated_at'] = Variable<DateTime>(lastUpdatedAt);
+    }
     return map;
   }
 
@@ -2665,6 +2696,9 @@ class SetLog extends DataClass implements Insertable<SetLog> {
       calculatedWeight: Value(calculatedWeight),
       ruleSnapshotJson: Value(ruleSnapshotJson),
       completed: Value(completed),
+      lastUpdatedAt: lastUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastUpdatedAt),
     );
   }
 
@@ -2683,6 +2717,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
       calculatedWeight: serializer.fromJson<double>(json['calculatedWeight']),
       ruleSnapshotJson: serializer.fromJson<String>(json['ruleSnapshotJson']),
       completed: serializer.fromJson<bool>(json['completed']),
+      lastUpdatedAt: serializer.fromJson<DateTime?>(json['lastUpdatedAt']),
     );
   }
   @override
@@ -2698,6 +2733,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
       'calculatedWeight': serializer.toJson<double>(calculatedWeight),
       'ruleSnapshotJson': serializer.toJson<String>(ruleSnapshotJson),
       'completed': serializer.toJson<bool>(completed),
+      'lastUpdatedAt': serializer.toJson<DateTime?>(lastUpdatedAt),
     };
   }
 
@@ -2711,6 +2747,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
     double? calculatedWeight,
     String? ruleSnapshotJson,
     bool? completed,
+    Value<DateTime?> lastUpdatedAt = const Value.absent(),
   }) => SetLog(
     id: id ?? this.id,
     sessionId: sessionId ?? this.sessionId,
@@ -2723,6 +2760,9 @@ class SetLog extends DataClass implements Insertable<SetLog> {
     calculatedWeight: calculatedWeight ?? this.calculatedWeight,
     ruleSnapshotJson: ruleSnapshotJson ?? this.ruleSnapshotJson,
     completed: completed ?? this.completed,
+    lastUpdatedAt: lastUpdatedAt.present
+        ? lastUpdatedAt.value
+        : this.lastUpdatedAt,
   );
   SetLog copyWithCompanion(SetLogsCompanion data) {
     return SetLog(
@@ -2743,6 +2783,9 @@ class SetLog extends DataClass implements Insertable<SetLog> {
           ? data.ruleSnapshotJson.value
           : this.ruleSnapshotJson,
       completed: data.completed.present ? data.completed.value : this.completed,
+      lastUpdatedAt: data.lastUpdatedAt.present
+          ? data.lastUpdatedAt.value
+          : this.lastUpdatedAt,
     );
   }
 
@@ -2757,7 +2800,8 @@ class SetLog extends DataClass implements Insertable<SetLog> {
           ..write('performedWeight: $performedWeight, ')
           ..write('calculatedWeight: $calculatedWeight, ')
           ..write('ruleSnapshotJson: $ruleSnapshotJson, ')
-          ..write('completed: $completed')
+          ..write('completed: $completed, ')
+          ..write('lastUpdatedAt: $lastUpdatedAt')
           ..write(')'))
         .toString();
   }
@@ -2773,6 +2817,7 @@ class SetLog extends DataClass implements Insertable<SetLog> {
     calculatedWeight,
     ruleSnapshotJson,
     completed,
+    lastUpdatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -2786,7 +2831,8 @@ class SetLog extends DataClass implements Insertable<SetLog> {
           other.performedWeight == this.performedWeight &&
           other.calculatedWeight == this.calculatedWeight &&
           other.ruleSnapshotJson == this.ruleSnapshotJson &&
-          other.completed == this.completed);
+          other.completed == this.completed &&
+          other.lastUpdatedAt == this.lastUpdatedAt);
 }
 
 class SetLogsCompanion extends UpdateCompanion<SetLog> {
@@ -2799,6 +2845,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
   final Value<double> calculatedWeight;
   final Value<String> ruleSnapshotJson;
   final Value<bool> completed;
+  final Value<DateTime?> lastUpdatedAt;
   const SetLogsCompanion({
     this.id = const Value.absent(),
     this.sessionId = const Value.absent(),
@@ -2809,6 +2856,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
     this.calculatedWeight = const Value.absent(),
     this.ruleSnapshotJson = const Value.absent(),
     this.completed = const Value.absent(),
+    this.lastUpdatedAt = const Value.absent(),
   });
   SetLogsCompanion.insert({
     this.id = const Value.absent(),
@@ -2820,6 +2868,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
     required double calculatedWeight,
     this.ruleSnapshotJson = const Value.absent(),
     this.completed = const Value.absent(),
+    this.lastUpdatedAt = const Value.absent(),
   }) : sessionId = Value(sessionId),
        exerciseId = Value(exerciseId),
        setIndex = Value(setIndex),
@@ -2834,6 +2883,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
     Expression<double>? calculatedWeight,
     Expression<String>? ruleSnapshotJson,
     Expression<bool>? completed,
+    Expression<DateTime>? lastUpdatedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2845,6 +2895,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
       if (calculatedWeight != null) 'calculated_weight': calculatedWeight,
       if (ruleSnapshotJson != null) 'rule_snapshot_json': ruleSnapshotJson,
       if (completed != null) 'completed': completed,
+      if (lastUpdatedAt != null) 'last_updated_at': lastUpdatedAt,
     });
   }
 
@@ -2858,6 +2909,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
     Value<double>? calculatedWeight,
     Value<String>? ruleSnapshotJson,
     Value<bool>? completed,
+    Value<DateTime?>? lastUpdatedAt,
   }) {
     return SetLogsCompanion(
       id: id ?? this.id,
@@ -2869,6 +2921,7 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
       calculatedWeight: calculatedWeight ?? this.calculatedWeight,
       ruleSnapshotJson: ruleSnapshotJson ?? this.ruleSnapshotJson,
       completed: completed ?? this.completed,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
     );
   }
 
@@ -2902,6 +2955,9 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
     if (completed.present) {
       map['completed'] = Variable<bool>(completed.value);
     }
+    if (lastUpdatedAt.present) {
+      map['last_updated_at'] = Variable<DateTime>(lastUpdatedAt.value);
+    }
     return map;
   }
 
@@ -2916,7 +2972,8 @@ class SetLogsCompanion extends UpdateCompanion<SetLog> {
           ..write('performedWeight: $performedWeight, ')
           ..write('calculatedWeight: $calculatedWeight, ')
           ..write('ruleSnapshotJson: $ruleSnapshotJson, ')
-          ..write('completed: $completed')
+          ..write('completed: $completed, ')
+          ..write('lastUpdatedAt: $lastUpdatedAt')
           ..write(')'))
         .toString();
   }
@@ -6858,6 +6915,7 @@ typedef $$SetLogsTableCreateCompanionBuilder =
       required double calculatedWeight,
       Value<String> ruleSnapshotJson,
       Value<bool> completed,
+      Value<DateTime?> lastUpdatedAt,
     });
 typedef $$SetLogsTableUpdateCompanionBuilder =
     SetLogsCompanion Function({
@@ -6870,6 +6928,7 @@ typedef $$SetLogsTableUpdateCompanionBuilder =
       Value<double> calculatedWeight,
       Value<String> ruleSnapshotJson,
       Value<bool> completed,
+      Value<DateTime?> lastUpdatedAt,
     });
 
 final class $$SetLogsTableReferences
@@ -6952,6 +7011,11 @@ class $$SetLogsTableFilterComposer
 
   ColumnFilters<bool> get completed => $composableBuilder(
     column: $table.completed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastUpdatedAt => $composableBuilder(
+    column: $table.lastUpdatedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7046,6 +7110,11 @@ class $$SetLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get lastUpdatedAt => $composableBuilder(
+    column: $table.lastUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SessionsTableOrderingComposer get sessionId {
     final $$SessionsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7128,6 +7197,11 @@ class $$SetLogsTableAnnotationComposer
 
   GeneratedColumn<bool> get completed =>
       $composableBuilder(column: $table.completed, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastUpdatedAt => $composableBuilder(
+    column: $table.lastUpdatedAt,
+    builder: (column) => column,
+  );
 
   $$SessionsTableAnnotationComposer get sessionId {
     final $$SessionsTableAnnotationComposer composer = $composerBuilder(
@@ -7213,6 +7287,7 @@ class $$SetLogsTableTableManager
                 Value<double> calculatedWeight = const Value.absent(),
                 Value<String> ruleSnapshotJson = const Value.absent(),
                 Value<bool> completed = const Value.absent(),
+                Value<DateTime?> lastUpdatedAt = const Value.absent(),
               }) => SetLogsCompanion(
                 id: id,
                 sessionId: sessionId,
@@ -7223,6 +7298,7 @@ class $$SetLogsTableTableManager
                 calculatedWeight: calculatedWeight,
                 ruleSnapshotJson: ruleSnapshotJson,
                 completed: completed,
+                lastUpdatedAt: lastUpdatedAt,
               ),
           createCompanionCallback:
               ({
@@ -7235,6 +7311,7 @@ class $$SetLogsTableTableManager
                 required double calculatedWeight,
                 Value<String> ruleSnapshotJson = const Value.absent(),
                 Value<bool> completed = const Value.absent(),
+                Value<DateTime?> lastUpdatedAt = const Value.absent(),
               }) => SetLogsCompanion.insert(
                 id: id,
                 sessionId: sessionId,
@@ -7245,6 +7322,7 @@ class $$SetLogsTableTableManager
                 calculatedWeight: calculatedWeight,
                 ruleSnapshotJson: ruleSnapshotJson,
                 completed: completed,
+                lastUpdatedAt: lastUpdatedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(

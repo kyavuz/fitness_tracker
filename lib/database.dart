@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'progression.dart';
+
 part 'database.g.dart';
 
 class Profiles extends Table {
@@ -86,6 +88,17 @@ class SetLogs extends Table {
   RealColumn get calculatedWeight => real()();
   TextColumn get ruleSnapshotJson => text().withDefault(const Constant('{}'))();
   BoolColumn get completed => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get lastUpdatedAt => dateTime().nullable()();
+}
+
+class ExerciseLastPerformance {
+  final DateTime performedAt;
+  final Map<int, int> repsBySet;
+
+  const ExerciseLastPerformance({
+    required this.performedAt,
+    required this.repsBySet,
+  });
 }
 
 class BodyMeasurements extends Table {
@@ -184,6 +197,7 @@ class BackupSetLog {
   final double calculatedWeight;
   final String ruleSnapshotJson;
   final bool completed;
+  final DateTime? lastUpdatedAt;
 
   const BackupSetLog({
     required this.sourceSessionId,
@@ -194,6 +208,7 @@ class BackupSetLog {
     required this.calculatedWeight,
     required this.ruleSnapshotJson,
     required this.completed,
+    this.lastUpdatedAt,
   });
 }
 
@@ -243,7 +258,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -254,6 +269,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.createTable(sessionExerciseNotes);
+      }
+      if (from < 4) {
+        await m.addColumn(setLogs, setLogs.lastUpdatedAt);
       }
     },
   );
@@ -371,6 +389,7 @@ class AppDatabase extends _$AppDatabase {
               calculatedWeight: log.calculatedWeight,
               ruleSnapshotJson: Value(log.ruleSnapshotJson),
               completed: Value(log.completed),
+              lastUpdatedAt: Value(log.lastUpdatedAt),
             ),
           );
         }
@@ -722,6 +741,7 @@ class AppDatabase extends _$AppDatabase {
         reps: Value(reps),
         performedWeight: Value(performedWeight),
         completed: Value(reps != null && performedWeight != null),
+        lastUpdatedAt: Value(DateTime.now()),
         ruleSnapshotJson: Value(
           jsonEncode({
             ...ruleSnapshot,
@@ -746,6 +766,74 @@ class AppDatabase extends _$AppDatabase {
           (log) => log.exerciseId == exerciseId && log.setIndex == setIndex,
         )
         .firstOrNull;
+  }
+
+  Future<Map<int, ExerciseLastPerformance>> latestExercisePerformances({
+    required int profileId,
+    required Set<int> exerciseIds,
+    required int excludedSessionId,
+  }) async {
+    if (exerciseIds.isEmpty) return const {};
+
+    final exercisePlaceholders = List.filled(exerciseIds.length, '?').join(',');
+    final rows = await customSelect(
+      'WITH session_activity AS ('
+      ' SELECT sl.exercise_id, s.id AS session_id, '
+      ' MAX(COALESCE(sl.last_updated_at, s.completed_at, s.started_at)) '
+      ' AS performed_at '
+      ' FROM set_logs sl '
+      ' JOIN sessions s ON s.id = sl.session_id '
+      ' WHERE s.profile_id = ? '
+      ' AND sl.exercise_id IN ($exercisePlaceholders) '
+      ' AND sl.session_id != ? '
+      ' AND sl.completed = 1 AND sl.reps IS NOT NULL '
+      ' GROUP BY sl.exercise_id, s.id'
+      '), ranked_sessions AS ('
+      ' SELECT exercise_id, session_id, performed_at, '
+      ' ROW_NUMBER() OVER (PARTITION BY exercise_id '
+      ' ORDER BY performed_at DESC, session_id DESC) AS session_rank '
+      ' FROM session_activity'
+      ') '
+      'SELECT sl.exercise_id, sl.set_index, sl.reps, '
+      ' ranked_sessions.performed_at '
+      'FROM ranked_sessions '
+      'JOIN set_logs sl ON sl.session_id = ranked_sessions.session_id '
+      ' AND sl.exercise_id = ranked_sessions.exercise_id '
+      'WHERE ranked_sessions.session_rank = 1 '
+      ' AND sl.completed = 1 AND sl.reps IS NOT NULL '
+      'ORDER BY sl.exercise_id, sl.set_index',
+      variables: [
+        Variable.withInt(profileId),
+        ...exerciseIds.map(Variable.withInt),
+        Variable.withInt(excludedSessionId),
+      ],
+    ).get();
+
+    final performances = <int, ExerciseLastPerformance>{};
+    final repsByExercise = <int, Map<int, int>>{};
+    final performedAtByExercise = <int, DateTime>{};
+    for (final row in rows) {
+      final exerciseId = row.read<int>('exercise_id');
+      repsByExercise.putIfAbsent(exerciseId, () => {})[row.read<int>(
+        'set_index',
+      )] = row.read<int>(
+        'reps',
+      );
+      performedAtByExercise.putIfAbsent(
+        exerciseId,
+        () => DateTime.fromMillisecondsSinceEpoch(
+          row.read<int>('performed_at') * 1000,
+        ),
+      );
+    }
+
+    for (final exerciseId in repsByExercise.keys) {
+      performances[exerciseId] = ExerciseLastPerformance(
+        performedAt: performedAtByExercise[exerciseId]!,
+        repsBySet: repsByExercise[exerciseId]!,
+      );
+    }
+    return performances;
   }
 
   Future<void> completeWorkoutSession(int sessionId) async {
@@ -806,50 +894,40 @@ class AppDatabase extends _$AppDatabase {
     final rule = await ruleForExercise(exerciseId);
     if (rule == null) return 0;
 
-    final lastWeights = await (customSelect(
+    final rows = await customSelect(
       'SELECT sl.performed_weight, sl.reps '
       'FROM set_logs sl '
       'JOIN sessions se ON se.id = sl.session_id '
-      'WHERE sl.exercise_id = ? AND sl.completed = 1 AND se.completed_at IS NOT NULL '
-      'ORDER BY se.completed_at DESC, sl.id DESC',
-      variables: [Variable.withInt(exerciseId)],
-    ).get());
-
-    if (lastWeights.isEmpty) return rule.startingWeight;
-
-    final completed = <Map<String, dynamic>>[];
-    // The query is ordered newest-first and the first completed set identifies
-    // the most recent session. Keep only sets from that same session.
-    final rows = await customSelect(
-      'SELECT sl.performed_weight, sl.reps, sl.completed, se.id AS session_id '
-      'FROM set_logs sl JOIN sessions se ON se.id = sl.session_id '
-      'WHERE sl.exercise_id = ? AND sl.completed = 1 AND se.completed_at IS NOT NULL '
-      'ORDER BY se.completed_at DESC, se.id DESC, sl.set_index ASC',
-      variables: [Variable.withInt(exerciseId)],
+      'WHERE sl.exercise_id = ? AND se.completed_at IS NOT NULL '
+      'AND se.id = ('
+      ' SELECT se2.id FROM sessions se2 '
+      ' JOIN set_logs sl2 ON sl2.session_id = se2.id '
+      ' WHERE sl2.exercise_id = ? AND se2.completed_at IS NOT NULL '
+      ' AND (sl2.reps IS NOT NULL OR sl2.performed_weight IS NOT NULL) '
+      ' ORDER BY se2.completed_at DESC, se2.id DESC LIMIT 1'
+      ') '
+      'ORDER BY sl.set_index ASC',
+      variables: [Variable.withInt(exerciseId), Variable.withInt(exerciseId)],
     ).get();
     if (rows.isEmpty) return rule.startingWeight;
-    final newestSessionId = rows.first.data['session_id'] as int;
-    for (final row in rows) {
-      if (row.data['session_id'] == newestSessionId) completed.add(row.data);
-    }
-    if (completed.isEmpty) return rule.startingWeight;
 
-    final performedWeight = (completed.first['performed_weight'] as num?)
-        ?.toDouble();
-    final baseWeight = performedWeight ?? rule.startingWeight;
-    final reps = completed
-        .map((r) => (r['reps'] as num?)?.toDouble())
+    final performedWeight = rows
+        .map((row) => (row.data['performed_weight'] as num?)?.toDouble())
         .whereType<double>()
+        .firstOrNull;
+    final baseWeight = performedWeight ?? rule.startingWeight;
+    final reps = rows
+        .map((row) => (row.data['reps'] as num?)?.toDouble())
         .toList();
-    if (reps.isEmpty) return baseWeight;
-    final average = reps.reduce((a, b) => a + b) / reps.length;
-    if (average < rule.minReps) {
-      return (baseWeight - rule.decreaseWeight).clamp(0, double.infinity);
-    }
-    if (average >= rule.maxReps) {
-      return baseWeight + rule.increaseWeight;
-    }
-    return baseWeight;
+    return calculateProgression(
+      completedReps: reps,
+      lastPerformedWeight: baseWeight,
+      startingWeight: rule.startingWeight,
+      minReps: rule.minReps,
+      maxReps: rule.maxReps,
+      increaseWeight: rule.increaseWeight,
+      decreaseWeight: rule.decreaseWeight,
+    ).nextWeight;
   }
 
   Future<List<SetLog>> setLogsForSession(int sessionId) =>

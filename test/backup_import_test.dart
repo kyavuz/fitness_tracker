@@ -19,6 +19,10 @@ void main() {
     expect(parsed.data.exerciseNotes.single.comment, 'Keep back straight');
     expect(parsed.data.sessions.single.snapshotJson, '{"workoutWeek":2}');
     expect(parsed.data.setLogs.single.ruleSnapshotJson, '{"setCount":1}');
+    expect(
+      parsed.data.setLogs.single.lastUpdatedAt,
+      DateTime(2026, 12, 1, 10, 5),
+    );
     expect(parsed.warnings, isEmpty);
   });
 
@@ -65,7 +69,7 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     excel['Settings'].appendRow([TextCellValue('key'), TextCellValue('value')]);
     excel['Settings'].appendRow([
       TextCellValue('format_version'),
-      IntCellValue(3),
+      IntCellValue(4),
     ]);
   }
 
@@ -160,6 +164,7 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     TextCellValue('calculated_weight'),
     if (!oldLayout) TextCellValue('rule_snapshot_json'),
     TextCellValue('completed'),
+    if (!oldLayout) TextCellValue('last_updated_at'),
   ]);
   excel['Set Details'].appendRow([
     IntCellValue(30),
@@ -170,6 +175,7 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     DoubleCellValue(60),
     if (!oldLayout) TextCellValue('{"setCount":1}'),
     TextCellValue('true'),
+    if (!oldLayout) TextCellValue('2026-12-01T10:05:00.000'),
   ]);
 
   if (!oldLayout) {
