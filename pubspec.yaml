@@ -46,6 +46,7 @@ dependencies:
   intl: ^0.20.3
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
+  flutter_svg: ^2.3.4
 
 dev_dependencies:
   flutter_test:
@@ -73,6 +74,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fitness_logo.png
+    - assets/exercise_muscles.json
+    - assets/muscle_front.svg
+    - assets/muscle_back.svg
 
 flutter_launcher_icons:
   android: true

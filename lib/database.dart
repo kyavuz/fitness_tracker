@@ -28,6 +28,7 @@ class Exercises extends Table {
   IntColumn get profileId =>
       integer().references(Profiles, #id, onDelete: KeyAction.cascade)();
   TextColumn get name => text()();
+  TextColumn get muscleMappingJson => text().nullable()();
 }
 
 class WorkoutExercises extends Table {
@@ -124,8 +125,13 @@ class BackupWorkout {
 class BackupExercise {
   final int sourceId;
   final String name;
+  final String? muscleMappingJson;
 
-  const BackupExercise({required this.sourceId, required this.name});
+  const BackupExercise({
+    required this.sourceId,
+    required this.name,
+    this.muscleMappingJson,
+  });
 }
 
 class BackupRule {
@@ -258,7 +264,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -272,6 +278,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await m.addColumn(setLogs, setLogs.lastUpdatedAt);
+      }
+      if (from < 5) {
+        await m.addColumn(exercises, exercises.muscleMappingJson);
       }
     },
   );
@@ -308,7 +317,11 @@ class AppDatabase extends _$AppDatabase {
       final exerciseIds = <int, int>{};
       for (final exercise in backup.exercises) {
         exerciseIds[exercise.sourceId] = await into(exercises).insert(
-          ExercisesCompanion.insert(profileId: profileId, name: exercise.name),
+          ExercisesCompanion.insert(
+            profileId: profileId,
+            name: exercise.name,
+            muscleMappingJson: Value(exercise.muscleMappingJson),
+          ),
         );
       }
 
@@ -483,6 +496,15 @@ class AppDatabase extends _$AppDatabase {
   Future<int> createExercise(int profileId, String name) => into(
     exercises,
   ).insert(ExercisesCompanion.insert(profileId: profileId, name: name));
+
+  Future<void> setExerciseMuscleMapping({
+    required int exerciseId,
+    required String? muscleMappingJson,
+  }) async {
+    await (update(exercises)
+          ..where((exercise) => exercise.id.equals(exerciseId)))
+        .write(ExercisesCompanion(muscleMappingJson: Value(muscleMappingJson)));
+  }
 
   Future<void> addExerciseToWorkout(int workoutId, int exerciseId) async {
     final existing = await (select(

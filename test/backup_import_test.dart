@@ -11,6 +11,10 @@ void main() {
     expect(parsed!.sourceName, 'Backup profile');
     expect(parsed.data.workouts, hasLength(1));
     expect(parsed.data.exercises, hasLength(1));
+    expect(
+      parsed.data.exercises.single.muscleMappingJson,
+      '{"catalog_id":"Hammer_Curls"}',
+    );
     expect(parsed.data.rules, hasLength(1));
     expect(parsed.data.workoutExercises, hasLength(1));
     expect(parsed.data.sessions, hasLength(1));
@@ -90,11 +94,13 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     TextCellValue('exercise_id'),
     TextCellValue('profile_id'),
     TextCellValue('name'),
+    if (!oldLayout) TextCellValue('muscle_mapping_json'),
   ]);
   excel['Exercises'].appendRow([
     IntCellValue(20),
     IntCellValue(1),
     TextCellValue('Squat'),
+    if (!oldLayout) TextCellValue('{"catalog_id":"Hammer_Curls"}'),
   ]);
 
   excel['Rules'].appendRow([

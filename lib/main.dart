@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'database.dart';
+import 'muscle_support.dart';
 import 'progression.dart';
 
 Future<void> main() async {
@@ -478,6 +479,8 @@ class ExercisesPage extends ConsumerWidget {
                     onSelected: (value) async {
                       if (value == 'edit') {
                         await _editProfileExercise(context, db, exercise);
+                      } else if (value == 'muscles') {
+                        await showExerciseMuscles(context, db, exercise);
                       } else if (value == 'delete') {
                         final confirmed = await _confirm(
                           context,
@@ -491,6 +494,10 @@ class ExercisesPage extends ConsumerWidget {
                       }
                     },
                     itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'muscles',
+                        child: Text('Kas grupları'),
+                      ),
                       PopupMenuItem(
                         value: 'edit',
                         child: Text('Kuralları düzenle'),
@@ -506,26 +513,48 @@ class ExercisesPage extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          final name = await _prompt(context, 'Yeni hareket adı');
-          if (name == null || name.trim().isEmpty) return;
+          final selection = await showExerciseNamePicker(context);
+          if (selection == null || !context.mounted) return;
+          final name = selection.name.trim();
           final candidates = await (db.select(
             db.exercises,
           )..where((e) => e.profileId.equals(profile.id))).get();
           Exercise? existing;
           for (final candidate in candidates) {
-            if (candidate.name == name.trim()) {
+            if (candidate.name == name) {
               existing = candidate;
               break;
             }
           }
           if (existing != null) {
+            final entry = selection.catalogEntry;
+            if (entry != null) {
+              await db.setExerciseMuscleMapping(
+                exerciseId: existing.id,
+                muscleMappingJson: ExerciseMuscleMapping.catalog(
+                  entry.id,
+                ).toJson(),
+              );
+            }
+            if (!context.mounted) return;
             await _editProfileExercise(context, db, existing);
             return;
           }
-          final id = await db.createExercise(profile.id, name.trim());
+          final id = await db.createExercise(profile.id, name);
+          final entry = selection.catalogEntry;
+          if (entry != null) {
+            await db.setExerciseMuscleMapping(
+              exerciseId: id,
+              muscleMappingJson: ExerciseMuscleMapping.catalog(
+                entry.id,
+              ).toJson(),
+            );
+          }
+          if (!context.mounted) return;
           final exercise = await (db.select(
             db.exercises,
           )..where((e) => e.id.equals(id))).getSingle();
+          if (!context.mounted) return;
           await _editProfileExercise(context, db, exercise);
         },
         icon: const Icon(Icons.add),
@@ -541,6 +570,7 @@ Future<void> _editProfileExercise(
   Exercise exercise,
 ) async {
   final existing = await db.ruleForExercise(exercise.id);
+  if (!context.mounted) return;
   final values = await showDialog<Map<String, double>>(
     context: context,
     builder: (_) =>
@@ -667,6 +697,15 @@ class WorkoutsPage extends ConsumerWidget {
                                 '${completedIds.where((id) => workouts.any((w) => w.id == id)).length}/${workouts.length} tamamlandı',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
+                              IconButton(
+                                tooltip: 'Tüm programın kas dağılımı',
+                                onPressed: () => showWorkoutMuscleSummary(
+                                  context,
+                                  db,
+                                  profile.id,
+                                ),
+                                icon: const Icon(Icons.accessibility_new),
+                              ),
                             ],
                           ),
                         ),
@@ -788,6 +827,16 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
       appBar: AppBar(
         title: Text(widget.workout.name),
         actions: [
+          IconButton(
+            tooltip: 'Workout kas dağılımı',
+            onPressed: () => showWorkoutMuscleSummary(
+              context,
+              db,
+              widget.profile.id,
+              workoutId: widget.workout.id,
+            ),
+            icon: const Icon(Icons.accessibility_new),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: FilledButton.icon(
@@ -854,32 +903,53 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                                       );
                                     },
                                   ),
-                                  trailing: PopupMenuButton<String>(
-                                    onSelected: (value) async {
-                                      if (value == 'edit') {
-                                        await _editRule(context, db, exercise);
-                                      } else if (value == 'remove') {
-                                        final confirmed = await _confirm(
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Kas grupları',
+                                        onPressed: () => showExerciseMuscles(
                                           context,
-                                          '${exercise.name} bu workouttan çıkarılsın mı?',
-                                        );
-                                        if (confirmed) {
-                                          await (db.delete(db.workoutExercises)
-                                                ..where(
-                                                  (l) => l.id.equals(link.id),
-                                                ))
-                                              .go();
-                                        }
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Kuralları düzenle'),
+                                          db,
+                                          exercise,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.accessibility_new,
+                                        ),
                                       ),
-                                      PopupMenuItem(
-                                        value: 'remove',
-                                        child: Text('Workouttan çıkar'),
+                                      PopupMenuButton<String>(
+                                        onSelected: (value) async {
+                                          if (value == 'edit') {
+                                            await _editRule(
+                                              context,
+                                              db,
+                                              exercise,
+                                            );
+                                          } else if (value == 'remove') {
+                                            final confirmed = await _confirm(
+                                              context,
+                                              '${exercise.name} bu workouttan çıkarılsın mı?',
+                                            );
+                                            if (confirmed) {
+                                              await (db.delete(
+                                                    db.workoutExercises,
+                                                  )..where(
+                                                    (l) => l.id.equals(link.id),
+                                                  ))
+                                                  .go();
+                                            }
+                                          }
+                                        },
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(
+                                            value: 'edit',
+                                            child: Text('Kuralları düzenle'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'remove',
+                                            child: Text('Workouttan çıkar'),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -1453,6 +1523,12 @@ class _SessionPageState extends ConsumerState<SessionPage>
                             ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Kas gruplarını görüntüle',
+                      onPressed: () =>
+                          showExerciseMuscles(context, db, exercise),
+                      icon: const Icon(Icons.accessibility_new),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -2114,15 +2190,69 @@ Future<String?> _prompt(
   String title, [
   String? initial,
 ]) async {
-  final controller = TextEditingController(text: initial);
-  final result = await showDialog<String>(
+  return showDialog<String>(
     context: context,
-    builder: (_) => AlertDialog(
-      title: Text(title),
+    builder: (_) => TextInputDialog(
+      title: title,
+      initialValue: initial,
+      confirmLabel: 'Tamam',
+    ),
+  );
+}
+
+class TextInputDialog extends StatefulWidget {
+  final String title;
+  final String? initialValue;
+  final String confirmLabel;
+  final String? hintText;
+  final int minLines;
+  final int maxLines;
+  final TextCapitalization textCapitalization;
+
+  const TextInputDialog({
+    super.key,
+    required this.title,
+    required this.confirmLabel,
+    this.initialValue,
+    this.hintText,
+    this.minLines = 1,
+    this.maxLines = 1,
+    this.textCapitalization = TextCapitalization.none,
+  });
+
+  @override
+  State<TextInputDialog> createState() => _TextInputDialogState();
+}
+
+class _TextInputDialogState extends State<TextInputDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
       content: TextField(
-        controller: controller,
+        controller: _controller,
         autofocus: true,
-        decoration: const InputDecoration(border: OutlineInputBorder()),
+        minLines: widget.minLines,
+        maxLines: widget.maxLines,
+        textCapitalization: widget.textCapitalization,
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          border: const OutlineInputBorder(),
+        ),
       ),
       actions: [
         TextButton(
@@ -2130,14 +2260,12 @@ Future<String?> _prompt(
           child: const Text('İptal'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, controller.text),
-          child: const Text('Tamam'),
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(widget.confirmLabel),
         ),
       ],
-    ),
-  );
-  controller.dispose();
-  return result;
+    );
+  }
 }
 
 Future<bool> _confirm(BuildContext context, String message) async {
@@ -2168,33 +2296,17 @@ Future<void> _editSessionExerciseComment(
   required int exerciseId,
   required String initialComment,
 }) async {
-  final controller = TextEditingController(text: initialComment);
   try {
     final comment = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Hareket yorumu'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            hintText: 'Bu antrenmandaki hareket için not ekle',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Kaydet'),
-          ),
-        ],
+      builder: (_) => TextInputDialog(
+        title: 'Hareket yorumu',
+        initialValue: initialComment,
+        confirmLabel: 'Kaydet',
+        hintText: 'Bu antrenmandaki hareket için not ekle',
+        minLines: 2,
+        maxLines: 5,
+        textCapitalization: TextCapitalization.sentences,
       ),
     );
     if (comment == null) return;
@@ -2208,8 +2320,6 @@ Future<void> _editSessionExerciseComment(
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text('Yorum kaydedilemedi: $error')));
-  } finally {
-    controller.dispose();
   }
 }
 
@@ -2371,6 +2481,12 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
 
   final exercises = <BackupExercise>[];
   final exerciseRows = excel.tables['Exercises']!.rows;
+  final hasMuscleMappingColumn = _sheetHasColumns(excel, 'Exercises', [
+    'exercise_id',
+    'profile_id',
+    'name',
+    'muscle_mapping_json',
+  ]);
   final exerciseIds = <int>{};
   for (final row in exerciseRows.skip(1)) {
     if (row.every((cell) => _cellText(cell).trim().isEmpty)) continue;
@@ -2382,7 +2498,21 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
     if (_requiredInt(row, 1, 'Exercises.profile_id') != sourceProfileId) {
       throw FormatException('Hareket yanlış profile bağlı: $id');
     }
-    exercises.add(BackupExercise(sourceId: id, name: name));
+    final muscleMappingJson = hasMuscleMappingColumn
+        ? _cellValueAt(row, 3)?.trim()
+        : null;
+    if (!ExerciseMuscleMapping.isValidJson(muscleMappingJson)) {
+      throw FormatException('Kas eşlemesi geçersiz: $id');
+    }
+    exercises.add(
+      BackupExercise(
+        sourceId: id,
+        name: name,
+        muscleMappingJson: muscleMappingJson?.isEmpty == true
+            ? null
+            : muscleMappingJson,
+      ),
+    );
   }
 
   final rules = <BackupRule>[];
@@ -2850,7 +2980,7 @@ Future<void> _exportProfile(
 
     final settingsSheet = excel['Settings'];
     settingsSheet.appendRow([TextCellValue('key'), TextCellValue('value')]);
-    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(4)]);
+    settingsSheet.appendRow([TextCellValue('format_version'), IntCellValue(5)]);
     settingsSheet.appendRow([
       TextCellValue('exported_at'),
       TextCellValue(DateTime.now().toIso8601String()),
@@ -2893,12 +3023,14 @@ Future<void> _exportProfile(
       TextCellValue('exercise_id'),
       TextCellValue('profile_id'),
       TextCellValue('name'),
+      TextCellValue('muscle_mapping_json'),
     ]);
     for (final exercise in exercises) {
       exercisesSheet.appendRow([
         IntCellValue(exercise.id),
         IntCellValue(exercise.profileId),
         TextCellValue(exercise.name),
+        TextCellValue(exercise.muscleMappingJson ?? ''),
       ]);
     }
 

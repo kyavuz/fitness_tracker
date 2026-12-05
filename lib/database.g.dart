@@ -584,8 +584,25 @@ class $ExercisesTable extends Exercises
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _muscleMappingJsonMeta = const VerificationMeta(
+    'muscleMappingJson',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, profileId, name];
+  late final GeneratedColumn<String> muscleMappingJson =
+      GeneratedColumn<String>(
+        'muscle_mapping_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    profileId,
+    name,
+    muscleMappingJson,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -617,6 +634,15 @@ class $ExercisesTable extends Exercises
     } else if (isInserting) {
       context.missing(_nameMeta);
     }
+    if (data.containsKey('muscle_mapping_json')) {
+      context.handle(
+        _muscleMappingJsonMeta,
+        muscleMappingJson.isAcceptableOrUnknown(
+          data['muscle_mapping_json']!,
+          _muscleMappingJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -638,6 +664,10 @@ class $ExercisesTable extends Exercises
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      muscleMappingJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}muscle_mapping_json'],
+      ),
     );
   }
 
@@ -651,10 +681,12 @@ class Exercise extends DataClass implements Insertable<Exercise> {
   final int id;
   final int profileId;
   final String name;
+  final String? muscleMappingJson;
   const Exercise({
     required this.id,
     required this.profileId,
     required this.name,
+    this.muscleMappingJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -662,6 +694,9 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     map['id'] = Variable<int>(id);
     map['profile_id'] = Variable<int>(profileId);
     map['name'] = Variable<String>(name);
+    if (!nullToAbsent || muscleMappingJson != null) {
+      map['muscle_mapping_json'] = Variable<String>(muscleMappingJson);
+    }
     return map;
   }
 
@@ -670,6 +705,9 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       id: Value(id),
       profileId: Value(profileId),
       name: Value(name),
+      muscleMappingJson: muscleMappingJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(muscleMappingJson),
     );
   }
 
@@ -682,6 +720,9 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       id: serializer.fromJson<int>(json['id']),
       profileId: serializer.fromJson<int>(json['profileId']),
       name: serializer.fromJson<String>(json['name']),
+      muscleMappingJson: serializer.fromJson<String?>(
+        json['muscleMappingJson'],
+      ),
     );
   }
   @override
@@ -691,19 +732,31 @@ class Exercise extends DataClass implements Insertable<Exercise> {
       'id': serializer.toJson<int>(id),
       'profileId': serializer.toJson<int>(profileId),
       'name': serializer.toJson<String>(name),
+      'muscleMappingJson': serializer.toJson<String?>(muscleMappingJson),
     };
   }
 
-  Exercise copyWith({int? id, int? profileId, String? name}) => Exercise(
+  Exercise copyWith({
+    int? id,
+    int? profileId,
+    String? name,
+    Value<String?> muscleMappingJson = const Value.absent(),
+  }) => Exercise(
     id: id ?? this.id,
     profileId: profileId ?? this.profileId,
     name: name ?? this.name,
+    muscleMappingJson: muscleMappingJson.present
+        ? muscleMappingJson.value
+        : this.muscleMappingJson,
   );
   Exercise copyWithCompanion(ExercisesCompanion data) {
     return Exercise(
       id: data.id.present ? data.id.value : this.id,
       profileId: data.profileId.present ? data.profileId.value : this.profileId,
       name: data.name.present ? data.name.value : this.name,
+      muscleMappingJson: data.muscleMappingJson.present
+          ? data.muscleMappingJson.value
+          : this.muscleMappingJson,
     );
   }
 
@@ -712,46 +765,53 @@ class Exercise extends DataClass implements Insertable<Exercise> {
     return (StringBuffer('Exercise(')
           ..write('id: $id, ')
           ..write('profileId: $profileId, ')
-          ..write('name: $name')
+          ..write('name: $name, ')
+          ..write('muscleMappingJson: $muscleMappingJson')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, profileId, name);
+  int get hashCode => Object.hash(id, profileId, name, muscleMappingJson);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Exercise &&
           other.id == this.id &&
           other.profileId == this.profileId &&
-          other.name == this.name);
+          other.name == this.name &&
+          other.muscleMappingJson == this.muscleMappingJson);
 }
 
 class ExercisesCompanion extends UpdateCompanion<Exercise> {
   final Value<int> id;
   final Value<int> profileId;
   final Value<String> name;
+  final Value<String?> muscleMappingJson;
   const ExercisesCompanion({
     this.id = const Value.absent(),
     this.profileId = const Value.absent(),
     this.name = const Value.absent(),
+    this.muscleMappingJson = const Value.absent(),
   });
   ExercisesCompanion.insert({
     this.id = const Value.absent(),
     required int profileId,
     required String name,
+    this.muscleMappingJson = const Value.absent(),
   }) : profileId = Value(profileId),
        name = Value(name);
   static Insertable<Exercise> custom({
     Expression<int>? id,
     Expression<int>? profileId,
     Expression<String>? name,
+    Expression<String>? muscleMappingJson,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (profileId != null) 'profile_id': profileId,
       if (name != null) 'name': name,
+      if (muscleMappingJson != null) 'muscle_mapping_json': muscleMappingJson,
     });
   }
 
@@ -759,11 +819,13 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     Value<int>? id,
     Value<int>? profileId,
     Value<String>? name,
+    Value<String?>? muscleMappingJson,
   }) {
     return ExercisesCompanion(
       id: id ?? this.id,
       profileId: profileId ?? this.profileId,
       name: name ?? this.name,
+      muscleMappingJson: muscleMappingJson ?? this.muscleMappingJson,
     );
   }
 
@@ -779,6 +841,9 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     if (name.present) {
       map['name'] = Variable<String>(name.value);
     }
+    if (muscleMappingJson.present) {
+      map['muscle_mapping_json'] = Variable<String>(muscleMappingJson.value);
+    }
     return map;
   }
 
@@ -787,7 +852,8 @@ class ExercisesCompanion extends UpdateCompanion<Exercise> {
     return (StringBuffer('ExercisesCompanion(')
           ..write('id: $id, ')
           ..write('profileId: $profileId, ')
-          ..write('name: $name')
+          ..write('name: $name, ')
+          ..write('muscleMappingJson: $muscleMappingJson')
           ..write(')'))
         .toString();
   }
@@ -4454,12 +4520,14 @@ typedef $$ExercisesTableCreateCompanionBuilder =
       Value<int> id,
       required int profileId,
       required String name,
+      Value<String?> muscleMappingJson,
     });
 typedef $$ExercisesTableUpdateCompanionBuilder =
     ExercisesCompanion Function({
       Value<int> id,
       Value<int> profileId,
       Value<String> name,
+      Value<String?> muscleMappingJson,
     });
 
 final class $$ExercisesTableReferences
@@ -4582,6 +4650,11 @@ class $$ExercisesTableFilterComposer
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get muscleMappingJson => $composableBuilder(
+    column: $table.muscleMappingJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4728,6 +4801,11 @@ class $$ExercisesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get muscleMappingJson => $composableBuilder(
+    column: $table.muscleMappingJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ProfilesTableOrderingComposer get profileId {
     final $$ProfilesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4766,6 +4844,11 @@ class $$ExercisesTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get muscleMappingJson => $composableBuilder(
+    column: $table.muscleMappingJson,
+    builder: (column) => column,
+  );
 
   $$ProfilesTableAnnotationComposer get profileId {
     final $$ProfilesTableAnnotationComposer composer = $composerBuilder(
@@ -4929,17 +5012,24 @@ class $$ExercisesTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<int> profileId = const Value.absent(),
                 Value<String> name = const Value.absent(),
-              }) =>
-                  ExercisesCompanion(id: id, profileId: profileId, name: name),
+                Value<String?> muscleMappingJson = const Value.absent(),
+              }) => ExercisesCompanion(
+                id: id,
+                profileId: profileId,
+                name: name,
+                muscleMappingJson: muscleMappingJson,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required int profileId,
                 required String name,
+                Value<String?> muscleMappingJson = const Value.absent(),
               }) => ExercisesCompanion.insert(
                 id: id,
                 profileId: profileId,
                 name: name,
+                muscleMappingJson: muscleMappingJson,
               ),
           withReferenceMapper: (p0) => p0
               .map(

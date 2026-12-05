@@ -75,6 +75,21 @@ void main() {
     expect(await db.latestUnfinishedSession(profileId), isNull);
   });
 
+  test('exercise muscle mapping is stored with its profile exercise', () async {
+    final profileId = await db.createProfile('Test');
+    final exerciseId = await db.createExercise(profileId, 'Hammer curl');
+
+    await db.setExerciseMuscleMapping(
+      exerciseId: exerciseId,
+      muscleMappingJson: '{"catalog_id":"Hammer_Curls"}',
+    );
+
+    final exercise = await (db.select(
+      db.exercises,
+    )..where((item) => item.id.equals(exerciseId))).getSingle();
+    expect(exercise.muscleMappingJson, '{"catalog_id":"Hammer_Curls"}');
+  });
+
   test(
     'missing reps in a set count as zero when calculating next weight',
     () async {
@@ -280,6 +295,9 @@ void main() {
       await oldDatabase.customStatement(
         'ALTER TABLE set_logs DROP COLUMN last_updated_at',
       );
+      await oldDatabase.customStatement(
+        'ALTER TABLE exercises DROP COLUMN muscle_mapping_json',
+      );
       await oldDatabase.customStatement('PRAGMA user_version = 2');
       await oldDatabase.close();
       oldDatabaseOpen = false;
@@ -365,7 +383,13 @@ void main() {
       workouts: const [
         BackupWorkout(sourceId: 10, name: 'Workout A', sortOrder: 2),
       ],
-      exercises: const [BackupExercise(sourceId: 20, name: 'Squat')],
+      exercises: const [
+        BackupExercise(
+          sourceId: 20,
+          name: 'Squat',
+          muscleMappingJson: '{"catalog_id":"Hammer_Curls"}',
+        ),
+      ],
       rules: const [
         BackupRule(
           sourceExerciseId: 20,
@@ -439,6 +463,7 @@ void main() {
     final importedExercise = await (db.select(
       db.exercises,
     )..where((item) => item.name.equals('Squat'))).getSingle();
+    expect(importedExercise.muscleMappingJson, '{"catalog_id":"Hammer_Curls"}');
     expect(
       await db.sessionExerciseComment(
         sessionId: sessions.single.id,
