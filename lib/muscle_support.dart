@@ -23,6 +23,7 @@ const _muscleGroups = <_MuscleGroup>[
   _MuscleGroup('lower back', 'Bel'),
   _MuscleGroup('middle back', 'Orta sırt'),
   _MuscleGroup('neck', 'Boyun'),
+  _MuscleGroup('obliques', 'Yan karın'),
   _MuscleGroup('quadriceps', 'Ön bacak'),
   _MuscleGroup('shoulders', 'Omuz'),
   _MuscleGroup('traps', 'Trapez'),
@@ -62,10 +63,45 @@ const _muscleToRegion = <String, String>{
   'lower back': 'lower-back',
   'middle back': 'upper-back',
   'neck': 'neck',
+  'obliques': 'obliques',
   'quadriceps': 'quadriceps',
   'shoulders': 'deltoids',
   'traps': 'trapezius',
   'triceps': 'triceps',
+};
+
+const _equipmentLabels = <String, String>{
+  'band': 'Direnç bandı',
+  'barbell': 'Barbell',
+  'bench': 'Sehpa',
+  'bodyweight': 'Vücut ağırlığı',
+  'cable': 'Kablo',
+  'dip bars': 'Dips barı',
+  'dumbbell': 'Dumbbell',
+  'exercise ball': 'Pilates topu',
+  'ez bar': 'EZ bar',
+  'foam roller': 'Foam roller',
+  'kettlebell': 'Kettlebell',
+  'landmine': 'Landmine',
+  'machine': 'Makine',
+  'medicine ball': 'Sağlık topu',
+  'other': 'Diğer',
+  'plate': 'Plaka',
+  'pull-up bar': 'Barfiks barı',
+  'smith machine': 'Smith makinesi',
+  'suspension': 'Askı (TRX)',
+};
+
+const _typeLabels = <String, String>{
+  'cardio': 'Kardiyo',
+  'mobility': 'Mobilite',
+  'olympic': 'Olimpik halter',
+  'other': 'Diğer',
+  'plyometric': 'Pliometrik',
+  'powerlifting': 'Powerlifting',
+  'strength': 'Kuvvet',
+  'stretching': 'Esneme',
+  'strongman': 'Strongman',
 };
 
 const _svgMuscleRegions = <String>[
@@ -101,27 +137,76 @@ class _MuscleGroup {
   const _MuscleGroup(this.id, this.label);
 }
 
+class ExerciseMuscleSource {
+  final String source;
+  final String license;
+  final List<String> authors;
+
+  const ExerciseMuscleSource({
+    required this.source,
+    required this.license,
+    this.authors = const [],
+  });
+
+  factory ExerciseMuscleSource.fromJson(Map<String, dynamic> json) {
+    return ExerciseMuscleSource(
+      source: json['source'] as String,
+      license: json['license'] as String,
+      authors: List<String>.from(json['authors'] as List? ?? const []),
+    );
+  }
+
+  String get attribution =>
+      [source, license, if (authors.isNotEmpty) authors.join(', ')].join(' • ');
+}
+
 class ExerciseMuscleEntry {
   final String id;
   final String name;
+  final List<String> aliases;
   final List<String> primaryMuscles;
   final List<String> secondaryMuscles;
+  final List<String> tertiaryMuscles;
+  final List<String> equipment;
+  final String? type;
+  final List<ExerciseMuscleSource> sources;
 
   const ExerciseMuscleEntry({
     required this.id,
     required this.name,
     required this.primaryMuscles,
     required this.secondaryMuscles,
+    this.aliases = const [],
+    this.tertiaryMuscles = const [],
+    this.equipment = const [],
+    this.type,
+    this.sources = const [],
   });
 
   factory ExerciseMuscleEntry.fromJson(Map<String, dynamic> json) {
+    List<String> strings(String key) =>
+        List<String>.from(json[key] as List? ?? const []);
     return ExerciseMuscleEntry(
       id: json['id'] as String,
       name: json['name'] as String,
+      aliases: strings('aliases'),
       primaryMuscles: List<String>.from(json['primaryMuscles'] as List),
       secondaryMuscles: List<String>.from(json['secondaryMuscles'] as List),
+      tertiaryMuscles: strings('tertiaryMuscles'),
+      equipment: strings('equipment'),
+      type: json['type'] as String?,
+      sources: [
+        for (final source in json['sources'] as List? ?? const [])
+          ExerciseMuscleSource.fromJson(source as Map<String, dynamic>),
+      ],
     );
   }
+
+  /// Turkish equipment and movement type labels, for list subtitles.
+  String get details => [
+    for (final item in equipment) _equipmentLabels[item] ?? item,
+    if (type != null && type != 'other') _typeLabels[type] ?? type!,
+  ].join(' • ');
 }
 
 class ExerciseNameSelection {
@@ -138,22 +223,27 @@ class ExerciseNameSelection {
 class ExerciseMuscleCatalog {
   final List<ExerciseMuscleEntry> exercises;
   final Map<String, ExerciseMuscleEntry> byId;
-  final Map<String, List<ExerciseMuscleEntry>> _byNormalizedName;
+  final Map<String, List<ExerciseMuscleEntry>> _byName = {};
+  final Map<String, List<ExerciseMuscleEntry>> _byAlias = {};
+
+  /// Normalized name (first) and aliases of every entry, computed once.
+  late final List<List<String>> _searchNames = [
+    for (final exercise in exercises)
+      [
+        _normalizeExerciseName(exercise.name),
+        ...exercise.aliases.map(_normalizeExerciseName),
+      ],
+  ];
 
   ExerciseMuscleCatalog._(this.exercises)
-    : byId = {for (final exercise in exercises) exercise.id: exercise},
-      _byNormalizedName = _indexNormalizedNames(exercises);
-
-  static Map<String, List<ExerciseMuscleEntry>> _indexNormalizedNames(
-    List<ExerciseMuscleEntry> exercises,
-  ) {
-    final index = <String, List<ExerciseMuscleEntry>>{};
-    for (final exercise in exercises) {
-      index
-          .putIfAbsent(_normalizeExerciseName(exercise.name), () => [])
-          .add(exercise);
+    : byId = {for (final exercise in exercises) exercise.id: exercise} {
+    for (var i = 0; i < exercises.length; i++) {
+      final [name, ...aliases] = _searchNames[i];
+      _byName.putIfAbsent(name, () => []).add(exercises[i]);
+      for (final alias in aliases.toSet()) {
+        _byAlias.putIfAbsent(alias, () => []).add(exercises[i]);
+      }
     }
-    return index;
   }
 
   static Future<ExerciseMuscleCatalog>? _cached;
@@ -177,8 +267,10 @@ class ExerciseMuscleCatalog {
     );
   }
 
+  /// A unique match by name, otherwise a unique match by alias.
   ExerciseMuscleEntry? exactMatch(String exerciseName) {
-    final matches = _byNormalizedName[_normalizeExerciseName(exerciseName)];
+    final query = _normalizeExerciseName(exerciseName);
+    final matches = _byName[query] ?? _byAlias[query];
     return matches?.length == 1 ? matches!.single : null;
   }
 
@@ -189,21 +281,24 @@ class ExerciseMuscleCatalog {
     }
     final queryTokens = normalizedQuery.split(' ').toSet();
     final scored = <({ExerciseMuscleEntry exercise, double score})>[];
-    for (final exercise in exercises) {
-      final normalizedName = _normalizeExerciseName(exercise.name);
-      if (normalizedName == normalizedQuery) {
-        scored.add((exercise: exercise, score: 2));
-        continue;
+    for (var i = 0; i < exercises.length; i++) {
+      var best = 0.0;
+      for (var j = 0; j < _searchNames[i].length; j++) {
+        final name = _searchNames[i][j];
+        double score;
+        if (name == normalizedQuery) {
+          score = j == 0 ? 2 : 1.5;
+        } else {
+          final nameTokens = name.split(' ').toSet();
+          final commonCount = queryTokens.intersection(nameTokens).length;
+          final coverage = commonCount / queryTokens.length;
+          final precision = commonCount / nameTokens.length;
+          score = coverage * 0.7 + precision * 0.3;
+          if (name.contains(normalizedQuery) && score < 0.95) score = 0.95;
+        }
+        if (score > best) best = score;
       }
-      final nameTokens = normalizedName.split(' ').toSet();
-      final commonCount = queryTokens.intersection(nameTokens).length;
-      final coverage = commonCount / queryTokens.length;
-      final precision = commonCount / nameTokens.length;
-      var score = coverage * 0.7 + precision * 0.3;
-      if (normalizedName.contains(normalizedQuery)) {
-        score = score < 0.95 ? 0.95 : score;
-      }
-      if (score >= 0.25) scored.add((exercise: exercise, score: score));
+      if (best >= 0.25) scored.add((exercise: exercises[i], score: best));
     }
     scored.sort((a, b) {
       final byScore = b.score.compareTo(a.score);
@@ -222,15 +317,18 @@ class ExerciseMuscleMapping {
   final String? catalogExerciseId;
   final List<String> primaryMuscles;
   final List<String> secondaryMuscles;
+  final List<String> tertiaryMuscles;
 
   const ExerciseMuscleMapping.catalog(String id)
     : catalogExerciseId = id,
       primaryMuscles = const [],
-      secondaryMuscles = const [];
+      secondaryMuscles = const [],
+      tertiaryMuscles = const [];
 
   const ExerciseMuscleMapping.manual({
     required this.primaryMuscles,
     required this.secondaryMuscles,
+    this.tertiaryMuscles = const [],
   }) : catalogExerciseId = null;
 
   bool get isCatalogMapping => catalogExerciseId != null;
@@ -242,6 +340,7 @@ class ExerciseMuscleMapping {
     return jsonEncode({
       'primary': primaryMuscles,
       'secondary': secondaryMuscles,
+      if (tertiaryMuscles.isNotEmpty) 'tertiary': tertiaryMuscles,
     });
   }
 
@@ -254,16 +353,19 @@ class ExerciseMuscleMapping {
       }
       final primary = List<String>.from(json['primary'] as List);
       final secondary = List<String>.from(json['secondary'] as List);
+      final tertiary = List<String>.from(json['tertiary'] as List? ?? const []);
+      final all = [...primary, ...secondary, ...tertiary];
       if (primary.isEmpty ||
-          [...primary, ...secondary].any(
+          all.any(
             (muscle) => !_muscleGroups.any((group) => group.id == muscle),
           ) ||
-          primary.toSet().intersection(secondary.toSet()).isNotEmpty) {
+          all.toSet().length != all.length) {
         return null;
       }
       return ExerciseMuscleMapping.manual(
         primaryMuscles: primary,
         secondaryMuscles: secondary,
+        tertiaryMuscles: tertiary,
       );
     } on Object {
       return null;
@@ -275,6 +377,7 @@ class ExerciseMuscleMapping {
   }
 }
 
+/// Keep in sync with normalize() in tool/build_exercise_catalog.py.
 String _normalizeExerciseName(String value) {
   final ascii = value
       .toLowerCase()
@@ -285,20 +388,27 @@ String _normalizeExerciseName(String value) {
       .replaceAll('ö', 'o')
       .replaceAll('ç', 'c')
       .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim();
+      .trim()
+      .replaceAllMapped(
+        RegExp(r'\b(push|pull) (up|down)(s?)\b'),
+        (match) => '${match[1]}${match[2]}${match[3]}',
+      );
   return ascii
       .split(RegExp(r'\s+'))
       .where((token) => token.isNotEmpty)
       .map((token) {
-        final alias = switch (token) {
-          'db' => 'dumbbell',
+        final singular =
+            token.length > 4 && token.endsWith('s') && !token.endsWith('ss')
+            ? token.substring(0, token.length - 1)
+            : token;
+        return switch (singular) {
+          'db' || 'dumbell' => 'dumbbell',
           'bb' => 'barbell',
-          _ => token,
+          'latt' => 'lat',
+          'peck' => 'pec',
+          'flye' || 'flys' => 'fly',
+          _ => singular,
         };
-        if (alias.length > 4 && alias.endsWith('s') && !alias.endsWith('ss')) {
-          return alias.substring(0, alias.length - 1);
-        }
-        return alias;
       })
       .join(' ');
 }
@@ -316,11 +426,13 @@ class _ResolvedMuscles {
   final String name;
   final List<String> primary;
   final List<String> secondary;
+  final List<String> tertiary;
 
   const _ResolvedMuscles({
     required this.name,
     required this.primary,
     required this.secondary,
+    required this.tertiary,
   });
 }
 
@@ -336,6 +448,7 @@ _ResolvedMuscles? _resolveMuscles(
       name: entry.name,
       primary: entry.primaryMuscles,
       secondary: entry.secondaryMuscles,
+      tertiary: entry.tertiaryMuscles,
     );
   }
   if (mapping != null) {
@@ -343,6 +456,7 @@ _ResolvedMuscles? _resolveMuscles(
       name: exercise.name,
       primary: mapping.primaryMuscles,
       secondary: mapping.secondaryMuscles,
+      tertiary: mapping.tertiaryMuscles,
     );
   }
   final exact = catalog.exactMatch(exercise.name);
@@ -351,6 +465,7 @@ _ResolvedMuscles? _resolveMuscles(
     name: exact.name,
     primary: exact.primaryMuscles,
     secondary: exact.secondaryMuscles,
+    tertiary: exact.tertiaryMuscles,
   );
 }
 
@@ -486,6 +601,7 @@ Future<void> showWorkoutMuscleSummary(
       plannedSets += setCount;
       _addMuscleContribution(scores, muscles.primary, setCount.toDouble());
       _addMuscleContribution(scores, muscles.secondary, setCount * 0.5);
+      _addMuscleContribution(scores, muscles.tertiary, setCount * 0.25);
     }
     if (!context.mounted) return;
     final title = workoutId == null
@@ -532,10 +648,12 @@ Map<String, double> muscleContributions({
   required List<String> primaryMuscles,
   required List<String> secondaryMuscles,
   required int setCount,
+  List<String> tertiaryMuscles = const [],
 }) {
   final scores = <String, double>{};
   _addMuscleContribution(scores, primaryMuscles, setCount.toDouble());
   _addMuscleContribution(scores, secondaryMuscles, setCount * 0.5);
+  _addMuscleContribution(scores, tertiaryMuscles, setCount * 0.25);
   return scores;
 }
 
@@ -616,8 +734,11 @@ class _ExerciseNamePickerDialogState extends State<ExerciseNamePickerDialog> {
                           contentPadding: EdgeInsets.zero,
                           title: Text(entry.name),
                           subtitle: Text(
-                            'Birincil: ${_labelsForMuscles(entry.primaryMuscles)}\n'
-                            'İkincil: ${_labelsForMuscles(entry.secondaryMuscles)}',
+                            [
+                              if (entry.details.isNotEmpty) entry.details,
+                              'Birincil: ${_labelsForMuscles(entry.primaryMuscles)}',
+                              'İkincil: ${_labelsForMuscles(entry.secondaryMuscles)}',
+                            ].join('\n'),
                           ),
                           isThreeLine: true,
                           onTap: () => Navigator.pop(
@@ -670,6 +791,7 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
   bool _manual = false;
   final Set<String> _primary = {};
   final Set<String> _secondary = {};
+  final Set<String> _tertiary = {};
 
   @override
   void initState() {
@@ -678,6 +800,7 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
     if (widget.initialMapping case final mapping?) {
       _primary.addAll(mapping.primaryMuscles);
       _secondary.addAll(mapping.secondaryMuscles);
+      _tertiary.addAll(mapping.tertiaryMuscles);
     }
   }
 
@@ -747,7 +870,10 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
                           return ListTile(
                             title: Text(match.name),
                             subtitle: Text(
-                              'Birincil: ${_labelsForMuscles(match.primaryMuscles)}',
+                              [
+                                if (match.details.isNotEmpty) match.details,
+                                'Birincil: ${_labelsForMuscles(match.primaryMuscles)}',
+                              ].join('\n'),
                             ),
                             trailing: const Icon(Icons.arrow_forward),
                             onTap: () => Navigator.pop(
@@ -768,14 +894,21 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
-                    _muscleChips(_primary, _secondary),
+                    _muscleChips(_primary, [_secondary, _tertiary]),
                     const SizedBox(height: 20),
                     Text(
                       'İkincil kaslar',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
-                    _muscleChips(_secondary, _primary),
+                    _muscleChips(_secondary, [_primary, _tertiary]),
+                    const SizedBox(height: 20),
+                    Text(
+                      'Üçüncül kaslar (isteğe bağlı)',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    _muscleChips(_tertiary, [_primary, _secondary]),
                   ],
                 ),
               ),
@@ -789,6 +922,7 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
                           ExerciseMuscleMapping.manual(
                             primaryMuscles: _primary.toList(),
                             secondaryMuscles: _secondary.toList(),
+                            tertiaryMuscles: _tertiary.toList(),
                           ),
                         ),
                   child: const Text('Kasları kaydet'),
@@ -801,7 +935,7 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
     );
   }
 
-  Widget _muscleChips(Set<String> selected, Set<String> otherRole) {
+  Widget _muscleChips(Set<String> selected, List<Set<String>> otherRoles) {
     return Wrap(
       spacing: 8,
       runSpacing: 4,
@@ -814,7 +948,9 @@ class _ExerciseMusclePickerState extends State<_ExerciseMusclePicker> {
               setState(() {
                 if (value) {
                   selected.add(group.id);
-                  otherRole.remove(group.id);
+                  for (final other in otherRoles) {
+                    other.remove(group.id);
+                  }
                 } else {
                   selected.remove(group.id);
                 }
@@ -848,8 +984,13 @@ class _ExerciseMuscleDetails extends StatelessWidget {
         : catalog.byId[mapping.catalogExerciseId];
     final primary = entry?.primaryMuscles ?? mapping.primaryMuscles;
     final secondary = entry?.secondaryMuscles ?? mapping.secondaryMuscles;
+    final tertiary = entry?.tertiaryMuscles ?? mapping.tertiaryMuscles;
     final theme = Theme.of(context);
     final highlights = <String, Color>{};
+    for (final muscle in tertiary) {
+      final region = _regionForMuscle(muscle);
+      if (region != null) highlights[region] = theme.colorScheme.primary;
+    }
     for (final muscle in secondary) {
       final region = _regionForMuscle(muscle);
       if (region != null) highlights[region] = theme.colorScheme.tertiary;
@@ -880,6 +1021,7 @@ class _ExerciseMuscleDetails extends StatelessWidget {
               items: [
                 (theme.colorScheme.error, 'Birincil'),
                 (theme.colorScheme.tertiary, 'İkincil'),
+                if (tertiary.isNotEmpty) (theme.colorScheme.primary, 'Üçüncül'),
               ],
             ),
             const SizedBox(height: 12),
@@ -892,6 +1034,23 @@ class _ExerciseMuscleDetails extends StatelessWidget {
               Text(
                 'İkincil: ${_labelsForMuscles(secondary)}',
                 style: theme.textTheme.bodyMedium,
+              ),
+            ],
+            if (tertiary.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Üçüncül: ${_labelsForMuscles(tertiary)}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+            if (entry != null && entry.sources.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Veri kaynağı (uyarlanmıştır):\n'
+                '${entry.sources.map((source) => source.attribution).toSet().join('\n')}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
             const SizedBox(height: 12),
@@ -988,8 +1147,8 @@ class _WorkoutMuscleSummary extends StatelessWidget {
             ],
             const SizedBox(height: 8),
             Text(
-              'Hesaplama: birincil kas için set başına 1, ikincil kas için '
-              '0,5 katkı. Planlanan setlere dayalı yaklaşık dağılımdır.',
+              'Hesaplama: set başına birincil kas 1, ikincil kas 0,5, üçüncül '
+              'kas 0,25 katkı. Planlanan setlere dayalı yaklaşık dağılımdır.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

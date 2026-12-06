@@ -1,0 +1,15 @@
+{
+  "Butterfly": ["Chest Fly Machine", "Machine Chest Fly", "Machine Pec Fly", "Pec Deck"],
+  "Reverse Machine Flyes": ["Reverse Peck Deck", "Reverse Pec Deck", "Pec Deck Rear Delt Fly", "Butterfly Reverse", "Reverse Butterfly"],
+  "Triceps Pushdown": ["Cable Pushdown"],
+  "Ab Crunch Machine": ["Crunch Machine", "Machine Crunch"],
+  "Hammer Curls": ["Hammer Curl", "Dumbbell Hammer Curl"],
+  "Bent Over Barbell Row": ["Barbell Row"],
+  "Smith Machine Bench Press": [],
+  "Wide-Grip Lat Pulldown": ["Wide Grip Latt Pulldown"],
+  "Side Lateral Raise": ["Dumbbell Lateral Raise", "Dumbell Lateral Raises", "Lateral Raise"],
+  "Machine Shoulder (Military) Press": ["Shoulder Press Machine", "Machine Shoulder Press"],
+  "EZ-Bar Curl": ["Strict Curl"],
+  "Seated Cable Rows": ["Cable Row", "Seated Cable Row"],
+  "Cable Rope Overhead Triceps Extension": ["Overhead Cable Triceps Extension", "Overhead Cable Tricep Extension"]
+}

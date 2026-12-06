@@ -10,8 +10,9 @@ workout programs for multiple profiles and track their progress.
   set, rep, and weight rules.
 - View highlighted primary and secondary muscle groups for exercises, and
   weighted muscle-load summaries for individual workouts and the full program.
-- Match free-form exercise names to a bundled exercise catalog or assign
-  muscle groups manually; muscle visuals work offline.
+- Match free-form exercise names and aliases to a bundled catalog of about
+  2,000 exercises, or assign primary, secondary and tertiary muscles manually;
+  muscle visuals work offline.
 - Add the same exercise to multiple workouts.
 - Increase or decrease weights based on target rep ranges and calculate
   exercise weights from completed sets.
@@ -74,13 +75,54 @@ separate SQLite backup can be exported from the **Backup (Yedekleme)** tab.
 
 ## Muscle visualization data and attribution
 
-The bundled exercise-to-muscle metadata is derived from
-[Free Exercise DB](https://github.com/yuhonas/free-exercise-db), which is
-released under the [Unlicense](assets/licenses/FREE_EXERCISE_DB_UNLICENSE.md).
+The bundled exercise catalog (`assets/exercise_muscles.json`) is adapted and
+merged from:
+
+- [Free Exercise DB](https://github.com/yuhonas/free-exercise-db)
+  ([Unlicense](assets/licenses/FREE_EXERCISE_DB_UNLICENSE.md))
+- Exercise data by [MoveKit](https://movekit.com), from
+  [exercise-database](https://github.com/movekit-dev/exercise-database)
+  ([CC BY 4.0](assets/licenses/CC_BY_4.0.txt); metadata only)
+- [wger](https://wger.de) contributors (CC BY-SA 3.0 / 4.0 or CC0 per entry;
+  [authors](assets/licenses/EXERCISE_ATTRIBUTIONS.md))
+
 The front/back vector anatomy is adapted from
 [React Human Muscles](https://github.com/soroojshehryar/react-muscle-highlighter)
 under the [MIT License](assets/licenses/MUSCLE_MAP_MIT.txt). These assets are
-bundled with the app, so muscle information remains available offline.
+bundled with the app, so muscle information remains available offline. The same
+attributions and license texts are available in the app's About screen.
+
+Each catalog entry has primary, secondary and tertiary muscle lists, equipment,
+movement type, aliases and its sources. None of the current sources provides
+tertiary muscles, so that list is empty unless you assign it manually.
+Duplicates are merged by name and alias; the same exercise listed under
+unrelated names may still appear more than once.
+
+To rebuild the catalog (Python 3, standard library only):
+
+```bash
+python3 tool/build_exercise_catalog.py
+```
+
+Downloads are cached in `build/catalog_sources`. wger is a live API, so a fresh
+download can change the result. Add everyday names to
+`tool/catalog_overrides.json`.
+
+## Licensing
+
+- The exercise catalog data is licensed under
+  [CC BY-SA 4.0](assets/licenses/CC_BY_SA_4.0.txt). See the
+  [catalog notice](assets/licenses/EXERCISE_CATALOG_NOTICE.md).
+- Third-party components keep their own licenses.
+- No license is currently granted for the application source code; all rights
+  are reserved by its author.
+
+## Disclaimer
+
+This app does not provide medical or professional training advice. Muscle data
+and weight suggestions are approximate and may be wrong. The app is provided as
+is, without warranty. None of the data or artwork sources is affiliated with or
+endorses this project.
 
 ## Development environment
 

@@ -12,12 +12,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'about_licenses.dart';
 import 'database.dart';
 import 'muscle_support.dart';
 import 'progression.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerAssetLicenses();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   runApp(const ProviderScope(child: FitnessApp()));
 }
@@ -387,6 +389,8 @@ class _AboutScreenState extends State<AboutScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                const LicensesCard(),
               ],
             ),
           ),
