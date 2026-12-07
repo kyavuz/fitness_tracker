@@ -17,6 +17,7 @@ import 'database.dart';
 import 'excel_backup.dart';
 import 'muscle_support.dart';
 import 'progression.dart';
+import 'units.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -215,23 +216,36 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int tab = 0;
+  late Profile profile = widget.profile;
+
+  Future<void> _openSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SettingsScreen(profile: profile)),
+    );
+    final db = ref.read(databaseProvider);
+    final updated = await (db.select(
+      db.profiles,
+    )..where((item) => item.id.equals(profile.id))).getSingle();
+    if (mounted) setState(() => profile = updated);
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      ExercisesPage(profile: widget.profile),
-      WorkoutsPage(profile: widget.profile),
-      HistoryPage(profile: widget.profile),
-      BackupPage(profile: widget.profile),
+      ExercisesPage(profile: profile),
+      WorkoutsPage(profile: profile),
+      HistoryPage(profile: profile),
+      BackupPage(profile: profile),
     ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.profile.name),
+        title: Text(profile.name),
         actions: [
-          TextButton.icon(
-            onPressed: () => _openAbout(context),
-            icon: const Icon(Icons.info_outline),
-            label: const Text('Hakkında'),
+          IconButton(
+            tooltip: 'Ayarlar',
+            icon: const Icon(Icons.settings),
+            onPressed: _openSettings,
           ),
           IconButton(
             tooltip: 'Profili değiştir',
@@ -476,14 +490,19 @@ class ExercisesPage extends ConsumerWidget {
                         return const Text('Kurallar tanımlanmadı');
                       }
                       return Text(
-                        '${rule.setCount} set • ${rule.minReps}-${rule.maxReps} tekrar • ${rule.startingWeight} kg',
+                        '${rule.setCount} set • ${rule.minReps}-${rule.maxReps} tekrar • ${WeightUnit.parse(profile.weightUnit).formatWithUnit(rule.startingWeight)}',
                       );
                     },
                   ),
                   trailing: PopupMenuButton<String>(
                     onSelected: (value) async {
                       if (value == 'edit') {
-                        await _editProfileExercise(context, db, exercise);
+                        await _editProfileExercise(
+                          context,
+                          db,
+                          profile,
+                          exercise,
+                        );
                       } else if (value == 'muscles') {
                         await showExerciseMuscles(context, db, exercise);
                       } else if (value == 'delete') {
@@ -542,7 +561,7 @@ class ExercisesPage extends ConsumerWidget {
               );
             }
             if (!context.mounted) return;
-            await _editProfileExercise(context, db, existing);
+            await _editProfileExercise(context, db, profile, existing);
             return;
           }
           final id = await db.createExercise(profile.id, name);
@@ -560,7 +579,7 @@ class ExercisesPage extends ConsumerWidget {
             db.exercises,
           )..where((e) => e.id.equals(id))).getSingle();
           if (!context.mounted) return;
-          await _editProfileExercise(context, db, exercise);
+          await _editProfileExercise(context, db, profile, exercise);
         },
         icon: const Icon(Icons.add),
         label: const Text('Hareket'),
@@ -572,14 +591,18 @@ class ExercisesPage extends ConsumerWidget {
 Future<void> _editProfileExercise(
   BuildContext context,
   AppDatabase db,
+  Profile profile,
   Exercise exercise,
 ) async {
   final existing = await db.ruleForExercise(exercise.id);
   if (!context.mounted) return;
   final values = await showDialog<Map<String, double>>(
     context: context,
-    builder: (_) =>
-        _RuleDialog(exerciseName: exercise.name, existing: existing),
+    builder: (_) => _RuleDialog(
+      exerciseName: exercise.name,
+      unit: WeightUnit.parse(profile.weightUnit),
+      existing: existing,
+    ),
   );
   if (values == null) return;
   await db.saveRule(
@@ -891,7 +914,7 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                                               weightSnapshot.data ??
                                               rule.startingWeight;
                                           return Text(
-                                            '${rule.setCount} set • ${rule.minReps}-${rule.maxReps} tekrar • Hesaplanan: ${weight.toStringAsFixed(1)} kg',
+                                            '${rule.setCount} set • ${rule.minReps}-${rule.maxReps} tekrar • Hesaplanan: ${WeightUnit.parse(widget.profile.weightUnit).formatWithUnit(weight)}',
                                           );
                                         },
                                       );
@@ -1113,8 +1136,11 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
     final existing = await db.ruleForExercise(exercise.id);
     final values = await showDialog<Map<String, double>>(
       context: context,
-      builder: (_) =>
-          _RuleDialog(exerciseName: exercise.name, existing: existing),
+      builder: (_) => _RuleDialog(
+        exerciseName: exercise.name,
+        unit: WeightUnit.parse(widget.profile.weightUnit),
+        existing: existing,
+      ),
     );
     if (values == null) return;
     await db.saveRule(
@@ -1131,8 +1157,13 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
 
 class _RuleDialog extends StatefulWidget {
   final String exerciseName;
+  final WeightUnit unit;
   final ExerciseRule? existing;
-  const _RuleDialog({required this.exerciseName, this.existing});
+  const _RuleDialog({
+    required this.exerciseName,
+    required this.unit,
+    this.existing,
+  });
 
   @override
   State<_RuleDialog> createState() => _RuleDialogState();
@@ -1153,14 +1184,29 @@ class _RuleDialogState extends State<_RuleDialog> {
     min = TextEditingController(text: '${widget.existing?.minReps ?? 8}');
     max = TextEditingController(text: '${widget.existing?.maxReps ?? 12}');
     start = TextEditingController(
-      text: '${widget.existing?.startingWeight ?? 0}',
+      text: _initial(widget.existing?.startingWeight, 0),
     );
     increase = TextEditingController(
-      text: '${widget.existing?.increaseWeight ?? 2.5}',
+      text: _initial(widget.existing?.increaseWeight, widget.unit.defaultStep),
     );
     decrease = TextEditingController(
-      text: '${widget.existing?.decreaseWeight ?? 2.5}',
+      text: _initial(widget.existing?.decreaseWeight, widget.unit.defaultStep),
     );
+  }
+
+  String _initial(double? storedKg, double fallback) =>
+      storedKg == null ? formatNumber(fallback) : widget.unit.format(storedKg);
+
+  double _weight(
+    TextEditingController controller,
+    double? storedKg,
+    double fallback,
+  ) {
+    // An untouched field keeps the exact stored value.
+    if (storedKg != null && controller.text == widget.unit.format(storedKg)) {
+      return storedKg;
+    }
+    return widget.unit.toKg(parseNumber(controller.text) ?? fallback);
   }
 
   @override
@@ -1174,9 +1220,9 @@ class _RuleDialogState extends State<_RuleDialog> {
             _field(sets, 'Set sayısı'),
             _field(min, 'Minimum tekrar'),
             _field(max, 'Maksimum tekrar'),
-            _field(start, 'Başlangıç ağırlığı (kg)'),
-            _field(increase, 'Artış miktarı (kg)'),
-            _field(decrease, 'Azalış miktarı (kg)'),
+            _field(start, 'Başlangıç ağırlığı (${widget.unit.label})'),
+            _field(increase, 'Artış miktarı (${widget.unit.label})'),
+            _field(decrease, 'Azalış miktarı (${widget.unit.label})'),
           ],
         ),
       ),
@@ -1187,12 +1233,24 @@ class _RuleDialogState extends State<_RuleDialog> {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, {
-            'setCount': double.tryParse(sets.text) ?? 3,
-            'minReps': double.tryParse(min.text) ?? 8,
-            'maxReps': double.tryParse(max.text) ?? 12,
-            'startingWeight': double.tryParse(start.text) ?? 0,
-            'increaseWeight': double.tryParse(increase.text) ?? 2.5,
-            'decreaseWeight': double.tryParse(decrease.text) ?? 2.5,
+            'setCount': parseNumber(sets.text) ?? 3,
+            'minReps': parseNumber(min.text) ?? 8,
+            'maxReps': parseNumber(max.text) ?? 12,
+            'startingWeight': _weight(
+              start,
+              widget.existing?.startingWeight,
+              0,
+            ),
+            'increaseWeight': _weight(
+              increase,
+              widget.existing?.increaseWeight,
+              widget.unit.defaultStep,
+            ),
+            'decreaseWeight': _weight(
+              decrease,
+              widget.existing?.decreaseWeight,
+              widget.unit.defaultStep,
+            ),
           }),
           child: const Text('Kaydet'),
         ),
@@ -1232,12 +1290,37 @@ class _SessionPageState extends ConsumerState<SessionPage>
     with WidgetsBindingObserver {
   final Map<String, TextEditingController> reps = {};
   final Map<String, TextEditingController> weights = {};
+
+  /// The kilograms behind each weight field, so switching units never drifts.
+  final Map<String, double?> weightsKg = {};
+
+  /// Exercises whose fields are temporarily typed in the other unit.
+  final Set<int> otherUnitExercises = {};
   late Future<Map<int, ExerciseLastPerformance>> _previousPerformances;
   Future<void> _pendingSave = Future<void>.value();
   Object? _lastSaveError;
   bool saving = false;
   bool allowPop = false;
   bool showingExitDialog = false;
+
+  WeightUnit get _unit => WeightUnit.parse(widget.profile.weightUnit);
+
+  WeightUnit _inputUnit(int exerciseId) =>
+      otherUnitExercises.contains(exerciseId) ? _unit.other : _unit;
+
+  void _toggleInputUnit(int exerciseId) {
+    setState(() {
+      if (!otherUnitExercises.remove(exerciseId)) {
+        otherUnitExercises.add(exerciseId);
+      }
+      final unit = _inputUnit(exerciseId);
+      for (final entry in weights.entries) {
+        if (!entry.key.startsWith('$exerciseId-')) continue;
+        final kg = weightsKg[entry.key];
+        entry.value.text = kg == null ? '' : unit.format(kg);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -1396,9 +1479,10 @@ class _SessionPageState extends ConsumerState<SessionPage>
   void _queueSetSave(AppDatabase db, int exerciseId, int setIndex) {
     final key = '$exerciseId-$setIndex';
     final repsValue = int.tryParse(reps[key]?.text ?? '');
-    final weightValue = double.tryParse(weights[key]?.text ?? '');
+    final weightValue = weightsKg[key];
     final repsText = reps[key]?.text ?? '';
-    final weightText = weights[key]?.text ?? '';
+    // Saved input is always in the profile's unit, whatever was typed in.
+    final weightText = weightValue == null ? '' : _unit.format(weightValue);
     _pendingSave = _pendingSave
         .then((_) {
           _lastSaveError = null;
@@ -1555,18 +1639,36 @@ class _SessionPageState extends ConsumerState<SessionPage>
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        TextButton.icon(
-                          onPressed: () => _editSessionExerciseComment(
-                            context,
-                            db,
-                            sessionId: widget.sessionId,
-                            exerciseId: exercise.id,
-                            initialComment: comment,
-                          ),
-                          icon: const Icon(Icons.comment_outlined, size: 18),
-                          label: Text(
-                            comment.isEmpty ? 'Yorum ekle' : 'Yorumu düzenle',
-                          ),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _editSessionExerciseComment(
+                                context,
+                                db,
+                                sessionId: widget.sessionId,
+                                exerciseId: exercise.id,
+                                initialComment: comment,
+                              ),
+                              icon: const Icon(
+                                Icons.comment_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                comment.isEmpty
+                                    ? 'Yorum ekle'
+                                    : 'Yorumu düzenle',
+                              ),
+                            ),
+                            const Spacer(),
+                            ActionChip(
+                              tooltip: 'Ağırlık birimini değiştir',
+                              avatar: const Icon(Icons.swap_horiz, size: 18),
+                              label: Text(
+                                '${_unit.label} ⇄ ${_unit.other.label}',
+                              ),
+                              onPressed: () => _toggleInputUnit(exercise.id),
+                            ),
+                          ],
                         ),
                         if (comment.isNotEmpty)
                           Padding(
@@ -1599,7 +1701,8 @@ class _SessionPageState extends ConsumerState<SessionPage>
                     builder: (_, weightSnapshot) {
                       final key = '${exercise.id}-$setIndex';
                       if (weightSnapshot.connectionState !=
-                          ConnectionState.done) {
+                              ConnectionState.done &&
+                          weightSnapshot.data == null) {
                         return const SizedBox(
                           height: 50,
                           child: Center(
@@ -1619,15 +1722,17 @@ class _SessionPageState extends ConsumerState<SessionPage>
                           draftSet?.calculatedWeight ??
                           rule?.startingWeight ??
                           0;
-                      weights.putIfAbsent(
-                        key,
-                        () => TextEditingController(
-                          text:
-                              savedInput['inputWeight'] as String? ??
-                              draftSet?.performedWeight?.toStringAsFixed(1) ??
-                              calculated.toStringAsFixed(1),
-                        ),
-                      );
+                      final inputUnit = _inputUnit(exercise.id);
+                      weights.putIfAbsent(key, () {
+                        // An empty saved input means the user cleared it.
+                        final kg = savedInput['inputWeight'] == ''
+                            ? null
+                            : draftSet?.performedWeight ?? calculated;
+                        weightsKg[key] = kg;
+                        return TextEditingController(
+                          text: kg == null ? '' : inputUnit.format(kg),
+                        );
+                      });
                       reps.putIfAbsent(
                         key,
                         () => TextEditingController(
@@ -1679,8 +1784,9 @@ class _SessionPageState extends ConsumerState<SessionPage>
                                       _queueSetSave(db, exercise.id, setIndex),
                                   decoration: InputDecoration(
                                     labelText: 'Tekrar',
+                                    // A blank helper keeps both fields level.
                                     helperText: previousPerformance == null
-                                        ? null
+                                        ? ' '
                                         : 'Son: ${previousPerformance.repsBySet[setIndex] ?? '—'} tekrar',
                                     helperStyle: TextStyle(fontSize: 10),
                                     helperMaxLines: 1,
@@ -1694,23 +1800,46 @@ class _SessionPageState extends ConsumerState<SessionPage>
                               ),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: TextField(
-                                  controller: weights[key],
-                                  textAlign: TextAlign.center,
-                                  onChanged: (_) =>
-                                      _queueSetSave(db, exercise.id, setIndex),
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
+                                child: ValueListenableBuilder(
+                                  valueListenable: weights[key]!,
+                                  builder: (context, _, _) {
+                                    final kg = weightsKg[key];
+                                    return TextField(
+                                      controller: weights[key],
+                                      textAlign: TextAlign.center,
+                                      onChanged: (text) {
+                                        final value = parseNumber(text);
+                                        weightsKg[key] = value == null
+                                            ? null
+                                            : inputUnit.toKg(value);
+                                        _queueSetSave(
+                                          db,
+                                          exercise.id,
+                                          setIndex,
+                                        );
+                                      },
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      decoration: InputDecoration(
+                                        labelText: 'Ağırlık ${inputUnit.label}',
+                                        helperText: kg == null
+                                            ? ' '
+                                            : '≈ ${inputUnit.other.formatWithUnit(kg)}',
+                                        helperStyle: const TextStyle(
+                                          fontSize: 10,
+                                        ),
+                                        helperMaxLines: 1,
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 12,
+                                            ),
                                       ),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Ağırlık kg',
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 12,
-                                    ),
-                                  ),
+                                    );
+                                  },
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -1724,7 +1853,7 @@ class _SessionPageState extends ConsumerState<SessionPage>
                                       style: TextStyle(fontSize: 11),
                                     ),
                                     Text(
-                                      '${calculated.toStringAsFixed(1)}',
+                                      inputUnit.format(calculated),
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
@@ -1997,9 +2126,10 @@ class SessionDetailPage extends ConsumerWidget {
                             runSpacing: 6,
                             children: exerciseLogs.map((log) {
                               final reps = log.reps?.toString() ?? '-';
-                              final weight =
-                                  log.performedWeight?.toStringAsFixed(1) ??
-                                  '-';
+                              final unit = WeightUnit.parse(profile.weightUnit);
+                              final weight = log.performedWeight == null
+                                  ? '- ${unit.label}'
+                                  : unit.formatWithUnit(log.performedWeight!);
                               return Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -2012,7 +2142,7 @@ class SessionDetailPage extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '${log.setIndex + 1}: $reps tekrar • $weight kg',
+                                  '${log.setIndex + 1}: $reps tekrar • $weight',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -2132,63 +2262,140 @@ class BackupPage extends ConsumerWidget {
             },
           ),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.folder_open),
-            title: const Text('Excel klasörü'),
-            subtitle: const Text(
-              'Excel dosyaları ve otomatik yedekler seçilen klasörde (örn. Fitness Tracker) profil adlı alt klasöre kaydedilir',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              if (!Platform.isAndroid) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Klasör seçimi Android cihazlarda kullanılabilir',
+      ],
+    );
+  }
+}
+
+class SettingsScreen extends ConsumerStatefulWidget {
+  final Profile profile;
+  const SettingsScreen({super.key, required this.profile});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  late WeightUnit unit = WeightUnit.parse(widget.profile.weightUnit);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ayarlar')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ağırlık birimi',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '"${widget.profile.name}" profili için kurallar, antrenman, geçmiş ve Excel bu birimde gösterilir. Kayıtlı ağırlıklar değişmez.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<WeightUnit>(
+                      segments: const [
+                        ButtonSegment(
+                          value: WeightUnit.kg,
+                          label: Text('Kilogram (kg)'),
+                        ),
+                        ButtonSegment(
+                          value: WeightUnit.lb,
+                          label: Text('Pound (lb)'),
+                        ),
+                      ],
+                      selected: {unit},
+                      onSelectionChanged: (selection) async {
+                        await ref
+                            .read(databaseProvider)
+                            .setProfileWeightUnit(
+                              widget.profile.id,
+                              selection.single,
+                            );
+                        if (mounted) setState(() => unit = selection.single);
+                      },
                     ),
                   ),
-                );
-                return;
-              }
-              try {
-                final canChoose = await _fileAccessChannel.invokeMethod<bool>(
-                  'canChooseBackupDirectory',
-                );
-                if (canChoose != true) {
-                  if (!context.mounted) return;
+                ],
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: const Text('Excel klasörü'),
+              subtitle: const Text(
+                'Excel dosyaları ve otomatik yedekler seçilen klasörde (örn. Fitness Tracker) profil adlı alt klasöre kaydedilir',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                if (!Platform.isAndroid) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Klasör seçici bulunamadı. Telefonun "Dosyalar" sistem uygulaması kapalı olabilir; o zamana kadar Excel dosyaları Downloads/FitnessTracker altına kaydedilir.',
+                        'Klasör seçimi Android cihazlarda kullanılabilir',
                       ),
                     ),
                   );
                   return;
                 }
-                final uri = await _fileAccessChannel.invokeMethod<String>(
-                  'chooseBackupDirectory',
-                );
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      uri == null
-                          ? 'Klasör seçimi iptal edildi'
-                          : 'Excel klasörü kaydedildi',
+                try {
+                  final canChoose = await _fileAccessChannel.invokeMethod<bool>(
+                    'canChooseBackupDirectory',
+                  );
+                  if (canChoose != true) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Klasör seçici bulunamadı. Telefonun "Dosyalar" sistem uygulaması kapalı olabilir; o zamana kadar Excel dosyaları Downloads/FitnessTracker altına kaydedilir.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  final uri = await _fileAccessChannel.invokeMethod<String>(
+                    'chooseBackupDirectory',
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        uri == null
+                            ? 'Klasör seçimi iptal edildi'
+                            : 'Excel klasörü kaydedildi',
+                      ),
                     ),
-                  ),
-                );
-              } catch (error) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Klasör seçilemedi: $error')),
-                );
-              }
-            },
+                  );
+                } catch (error) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Klasör seçilemedi: $error')),
+                  );
+                }
+              },
+            ),
           ),
-        ),
-      ],
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Hakkında'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openAbout(context),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2829,7 +3036,10 @@ Future<void> _importProfile(
       return;
     }
     final excel = Excel.decodeBytes(bytes);
-    final backup = parseWeeklyWorkbook(excel) ?? parseFitnessBackup(excel);
+    final defaultUnit = await db.weightUnitForProfile(profile.id);
+    final backup =
+        parseWeeklyWorkbook(excel, defaultUnit: defaultUnit) ??
+        parseFitnessBackup(excel);
     if (!context.mounted) return;
     if (backup == null) {
       final mapping = await _mapExternalWorkbook(context, excel);

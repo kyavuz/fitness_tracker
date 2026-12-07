@@ -298,6 +298,9 @@ void main() {
       await oldDatabase.customStatement(
         'ALTER TABLE exercises DROP COLUMN muscle_mapping_json',
       );
+      await oldDatabase.customStatement(
+        'ALTER TABLE profiles DROP COLUMN weight_unit',
+      );
       await oldDatabase.customStatement('PRAGMA user_version = 2');
       await oldDatabase.close();
       oldDatabaseOpen = false;
@@ -309,6 +312,10 @@ void main() {
             .get();
         expect(upgradedLinks, hasLength(1));
         expect(upgradedLinks.single.exerciseId, exerciseId);
+        final profile = await upgradedDatabase
+            .select(upgradedDatabase.profiles)
+            .getSingle();
+        expect(profile.weightUnit, 'kg');
         final columns = await upgradedDatabase
             .customSelect('PRAGMA table_info("workout_exercises")')
             .get();

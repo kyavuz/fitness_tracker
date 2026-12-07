@@ -29,6 +29,14 @@ workout programs for multiple profiles and track their progress.
 - Automatically create an Excel backup after completing a workout, in a
   per-profile subfolder of a folder you choose once.
 
+## Weight units
+
+Each profile uses kilograms or pounds (**Settings**, the gear icon). Rules,
+workouts, history, and Excel files are shown in that unit; weights are always
+stored in kilograms. During a workout, the other unit's value is shown under
+each weight field, and the **kg ⇄ lb** chip lets you type one exercise in the
+other unit, for machines labelled differently.
+
 ## Technology and data
 
 - **Flutter / Dart** — mobile app and user interface.
@@ -50,8 +58,10 @@ measurements.
 On import, the values in the weekly tabs win, so corrections made in a
 spreadsheet app are kept. Renaming a workout or exercise there creates a new
 one. A workbook without the `veri` tab (for example one written by hand) can
-also be imported: dates are estimated, weight increase and decrease default to
-2.5 kg, and there are no muscle mappings or measurements.
+also be imported: dates are estimated, weights are read in the profile's unit,
+increase and decrease default to 2.5 kg or 5 lb, and there are no muscle
+mappings or measurements. Pound workbooks mark their weight headers with
+`(lb)`.
 
 Comments belong to one workout session and exercise, so they do not carry over
 to future workouts. After explicit confirmation, the selected target profile's
@@ -76,8 +86,8 @@ after each completed workout. On Android, both go to a folder that you pick
 once, in a subfolder named after the profile (`Fitness Tracker/<profile>/`).
 Android does not allow apps to create that folder in the storage root on their
 own, so create `Fitness Tracker` in the folder picker and select it. The folder
-can be changed in the **Backup (Yedekleme)** tab, where a separate SQLite backup
-can also be exported.
+can be changed in **Settings**. A separate SQLite backup can be exported from the
+**Backup (Yedekleme)** tab.
 
 If the phone has no folder picker (for example, the system **Files** app is
 disabled), Excel files are saved to `Downloads/FitnessTracker/<profile>/`.

@@ -4,6 +4,7 @@ import 'package:excel/excel.dart';
 
 import 'database.dart';
 import 'muscle_support.dart';
+import 'units.dart';
 
 String cellText(Data? cell) {
   final value = cell?.value;
@@ -559,7 +560,6 @@ ParsedProfileBackup? parseFitnessBackup(Excel excel) {
 const weeklyFormatVersion = 6;
 const _dataSheetName = 'veri';
 const _minSetColumns = 3;
-const _defaultWeightStep = 2.5;
 
 const _exerciseHeader = 'egzersiz';
 const _calculatedHeader = 'hesaplanan ağırlık';
@@ -567,6 +567,10 @@ const _performedHeader = 'yapılan ağırlık';
 const _specHeader = 'set x tekrar';
 const _commentHeader = 'comments';
 const _previousWeekTitle = 'geçen hafta';
+
+/// Kilogram sheets keep the plain headers; pound sheets say so.
+String _weightHeader(String header, WeightUnit unit) =>
+    unit == WeightUnit.kg ? header : '$header (${unit.label})';
 
 final _weekSheetPattern = RegExp(
   r'^\s*hafta\s+(\d+)\s*$',
@@ -708,6 +712,7 @@ Future<Excel> buildWeeklyWorkbook(AppDatabase db, Profile profile) async {
     return [...linked.where(recorded.contains), ...extras];
   }
 
+  final unit = WeightUnit.parse(profile.weightUnit);
   final excel = Excel.createExcel();
   final defaultSheet = excel.getDefaultSheet()!;
   excel.rename(defaultSheet, 'hafta ${weeks.first}');
@@ -768,7 +773,7 @@ Future<Excel> buildWeeklyWorkbook(AppDatabase db, Profile profile) async {
         );
       }
     }
-    _writeWeekSheet(excel['hafta $week'], blocks);
+    _writeWeekSheet(excel['hafta $week'], blocks, unit);
   }
 
   final data = excel[_dataSheetName];
@@ -780,6 +785,7 @@ Future<Excel> buildWeeklyWorkbook(AppDatabase db, Profile profile) async {
   record('meta', {
     'format_version': weeklyFormatVersion,
     'profile_name': profile.name,
+    'weight_unit': unit.name,
     'profile_created_at': profile.createdAt.toIso8601String(),
     'exported_at': DateTime.now().toIso8601String(),
   });
@@ -850,7 +856,7 @@ Future<Excel> buildWeeklyWorkbook(AppDatabase db, Profile profile) async {
   return excel;
 }
 
-void _writeWeekSheet(Sheet sheet, List<_ExportBlock> blocks) {
+void _writeWeekSheet(Sheet sheet, List<_ExportBlock> blocks, WeightUnit unit) {
   var setColumns = _minSetColumns;
   for (final block in blocks) {
     for (final row in block.rows) {
@@ -906,8 +912,8 @@ void _writeWeekSheet(Sheet sheet, List<_ExportBlock> blocks) {
     rowIndex++;
 
     write(0, TextCellValue(_exerciseHeader));
-    write(1, TextCellValue(_calculatedHeader));
-    write(2, TextCellValue(_performedHeader));
+    write(1, TextCellValue(_weightHeader(_calculatedHeader, unit)));
+    write(2, TextCellValue(_weightHeader(_performedHeader, unit)));
     write(3, TextCellValue(_specHeader));
     write(commentColumn, TextCellValue(_commentHeader));
     for (var set = 0; set < setColumns; set++) {
@@ -918,13 +924,16 @@ void _writeWeekSheet(Sheet sheet, List<_ExportBlock> blocks) {
 
     for (final row in block.rows) {
       write(0, TextCellValue(row.name));
-      write(1, _numberCell(row.logs.firstOrNull?.calculatedWeight));
+      final calculated = row.logs.firstOrNull?.calculatedWeight;
+      final performed = row.logs
+          .map((log) => log.performedWeight)
+          .nonNulls
+          .firstOrNull;
       write(
-        2,
-        _numberCell(
-          row.logs.map((log) => log.performedWeight).nonNulls.firstOrNull,
-        ),
+        1,
+        _numberCell(calculated == null ? null : unit.fromKg(calculated)),
       );
+      write(2, _numberCell(performed == null ? null : unit.fromKg(performed)));
       write(3, _textCell(row.spec == null ? '' : _specText(row.spec!)));
       for (final log in row.logs) {
         write(firstSetColumn + log.setIndex, _numberCell(log.reps));
@@ -973,7 +982,10 @@ class _TabBlock {
   final int ordinal;
   final List<_TabRow> rows = [];
 
-  _TabBlock(this.week, this.workout, this.ordinal);
+  /// Unit written in the weight headers, if any.
+  final WeightUnit? unit;
+
+  _TabBlock(this.week, this.workout, this.ordinal, this.unit);
 
   bool get hasValues => rows.any((row) => row.hasValues);
 }
@@ -1035,8 +1047,16 @@ List<_TabBlock> _readWeekSheet(String sheetName, int week, Sheet sheet) {
       return found;
     }
 
-    final calculatedColumn = column(_calculatedHeader);
-    final performedColumn = column(_performedHeader);
+    final unit =
+        headers.contains(_weightHeader(_performedHeader, WeightUnit.lb))
+        ? WeightUnit.lb
+        : null;
+    final calculatedColumn = column(
+      _weightHeader(_calculatedHeader, unit ?? WeightUnit.kg),
+    );
+    final performedColumn = column(
+      _weightHeader(_performedHeader, unit ?? WeightUnit.kg),
+    );
     final specColumn = column(_specHeader);
     final commentColumn = column(_commentHeader);
     // "set N" headers right of the comments belong to last week; ignore them.
@@ -1048,7 +1068,7 @@ List<_TabBlock> _readWeekSheet(String sheetName, int week, Sheet sheet) {
 
     final ordinal = titleCounts[_nameKey(title)] ?? 0;
     titleCounts[_nameKey(title)] = ordinal + 1;
-    final block = _TabBlock(week, title, ordinal);
+    final block = _TabBlock(week, title, ordinal, unit);
     // The row above the next header is the next block's title.
     final end = index + 1 < headerRows.length
         ? headerRows[index + 1] - 1
@@ -1127,7 +1147,11 @@ Map<String, List<Map<String, dynamic>>> _readDataSheet(Sheet sheet) {
 }
 
 /// Returns null when the workbook does not use the weekly layout.
-ParsedProfileBackup? parseWeeklyWorkbook(Excel excel, {DateTime? now}) {
+ParsedProfileBackup? parseWeeklyWorkbook(
+  Excel excel, {
+  DateTime? now,
+  WeightUnit defaultUnit = WeightUnit.kg,
+}) {
   final weekSheets = <int, String>{};
   for (final name in excel.tables.keys) {
     final match = _weekSheetPattern.firstMatch(name);
@@ -1158,6 +1182,7 @@ ParsedProfileBackup? parseWeeklyWorkbook(Excel excel, {DateTime? now}) {
       tabs,
       dataSheet == null ? null : _readDataSheet(dataSheet),
       now ?? DateTime.now(),
+      defaultUnit,
     );
   } on TypeError {
     throw const FormatException(
@@ -1167,6 +1192,9 @@ ParsedProfileBackup? parseWeeklyWorkbook(Excel excel, {DateTime? now}) {
 }
 
 class _Builder {
+  final WeightUnit unit;
+  _Builder(this.unit);
+
   final workouts = <BackupWorkout>[];
   final exercises = <BackupExercise>[];
   final rules = <int, BackupRule>{};
@@ -1208,8 +1236,8 @@ class _Builder {
       minReps: spec.min,
       maxReps: spec.max,
       startingWeight: startingWeight,
-      increaseWeight: _defaultWeightStep,
-      decreaseWeight: _defaultWeightStep,
+      increaseWeight: unit.toKg(unit.defaultStep),
+      decreaseWeight: unit.toKg(unit.defaultStep),
     );
   }
 
@@ -1230,6 +1258,7 @@ ParsedProfileBackup _assembleBackup(
   Map<int, List<_TabBlock>> tabs,
   Map<String, List<Map<String, dynamic>>>? data,
   DateTime now,
+  WeightUnit defaultUnit,
 ) {
   List<Map<String, dynamic>> records(String type) => data?[type] ?? const [];
 
@@ -1239,7 +1268,22 @@ ParsedProfileBackup _assembleBackup(
     throw FormatException('Yedek biçimi desteklenmiyor: $version');
   }
 
-  final builder = _Builder();
+  // Headers win; otherwise the exporting profile's unit, and for a file
+  // written by hand the unit of the profile it is imported into.
+  final unit =
+      tabs.values
+          .expand((blocks) => blocks)
+          .map((b) => b.unit)
+          .nonNulls
+          .firstOrNull ??
+      (data == null
+          ? defaultUnit
+          : WeightUnit.parse(meta?['weight_unit'] as String?));
+  double? kilograms(double? value) => value == null ? null : unit.toKg(value);
+  double? shown(double? weightKg) =>
+      weightKg == null ? null : unit.fromKg(weightKg);
+
+  final builder = _Builder(unit);
   for (final item in records('workout')) {
     builder.addWorkout(
       item['name'] as String,
@@ -1329,7 +1373,7 @@ ParsedProfileBackup _assembleBackup(
   final startingWeights = <String, double>{};
   for (final blocks in tabs.values) {
     for (final row in blocks.expand((block) => block.rows)) {
-      final weight = row.calculated ?? row.performed;
+      final weight = kilograms(row.calculated ?? row.performed);
       if (weight == null) continue;
       startingWeights.putIfAbsent(
         '${_nameKey(row.name)}|${row.spec}',
@@ -1408,8 +1452,7 @@ ParsedProfileBackup _assembleBackup(
               id,
               row.spec,
               startingWeights['$name|${row.spec}'] ??
-                  row.calculated ??
-                  row.performed ??
+                  kilograms(row.calculated ?? row.performed) ??
                   0,
             );
           }
@@ -1494,8 +1537,10 @@ ParsedProfileBackup _assembleBackup(
             .nonNulls
             .firstOrNull
             ?.toDouble();
-        final calculatedEdited = row.calculated != storedCalculated;
-        final performedEdited = row.performed != storedPerformed;
+        // Compare as written, so an untouched cell keeps the exact kilograms.
+        final calculatedEdited = row.calculated != shown(storedCalculated);
+        final performedEdited = row.performed != shown(storedPerformed);
+        final rowPerformed = kilograms(row.performed);
 
         final indexes = <int>{...existing.keys, ...row.reps.keys};
         if (existing.isEmpty) {
@@ -1512,9 +1557,9 @@ ParsedProfileBackup _assembleBackup(
           } else if (existing.isEmpty && row.reps.isNotEmpty && reps == null) {
             performed = null;
           } else if (existing.isNotEmpty && old == null) {
-            performed = reps == null ? null : row.performed;
+            performed = reps == null ? null : rowPerformed;
           } else {
-            performed = row.performed;
+            performed = rowPerformed;
           }
 
           final snapshot = old != null
@@ -1545,7 +1590,7 @@ ParsedProfileBackup _assembleBackup(
               performedWeight: performed,
               calculatedWeight: old != null && !calculatedEdited
                   ? (old['calculated_weight'] as num).toDouble()
-                  : row.calculated ?? row.performed ?? 0,
+                  : kilograms(row.calculated ?? row.performed) ?? 0,
               ruleSnapshotJson: jsonEncode(snapshot),
               completed: old != null && !repsEdited && !performedEdited
                   ? old['completed'] as bool
@@ -1582,8 +1627,9 @@ ParsedProfileBackup _assembleBackup(
     ),
     warnings: [
       if (data == null)
-        '"veri" sayfası yok: tarihler tahmin edilecek, ağırlık artış/azalışı '
-            '$_defaultWeightStep kg alınacak; kas eşlemeleri ve ölçümler aktarılmayacak.',
+        '"veri" sayfası yok: tarihler tahmin edilecek, ağırlıklar ${unit.label} '
+            'sayılacak, artış/azalış ${formatNumber(unit.defaultStep)} ${unit.label} '
+            'alınacak; kas eşlemeleri ve ölçümler aktarılmayacak.',
     ],
   );
 }

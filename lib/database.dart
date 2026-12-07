@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'progression.dart';
+import 'units.dart';
 
 part 'database.g.dart';
 
@@ -13,6 +14,7 @@ class Profiles extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get weightUnit => text().withDefault(const Constant('kg'))();
 }
 
 class Workouts extends Table {
@@ -264,7 +266,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -282,11 +284,27 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.addColumn(exercises, exercises.muscleMappingJson);
       }
+      if (from < 6) {
+        await m.addColumn(profiles, profiles.weightUnit);
+      }
     },
   );
 
   Future<int> createProfile(String name) =>
       into(profiles).insert(ProfilesCompanion.insert(name: name));
+
+  Future<WeightUnit> weightUnitForProfile(int profileId) async {
+    final profile = await (select(
+      profiles,
+    )..where((item) => item.id.equals(profileId))).getSingleOrNull();
+    return WeightUnit.parse(profile?.weightUnit);
+  }
+
+  Future<void> setProfileWeightUnit(int profileId, WeightUnit unit) async {
+    await (update(profiles)..where((item) => item.id.equals(profileId))).write(
+      ProfilesCompanion(weightUnit: Value(unit.name)),
+    );
+  }
 
   Future<void> clearProfileData(int profileId) async {
     await transaction(() => _clearProfileData(profileId));
@@ -948,15 +966,23 @@ class AppDatabase extends _$AppDatabase {
     final reps = rows
         .map((row) => (row.data['reps'] as num?)?.toDouble())
         .toList();
-    return calculateProgression(
-      completedReps: reps,
-      lastPerformedWeight: baseWeight,
-      startingWeight: rule.startingWeight,
-      minReps: rule.minReps,
-      maxReps: rule.maxReps,
-      increaseWeight: rule.increaseWeight,
-      decreaseWeight: rule.decreaseWeight,
-    ).nextWeight;
+    // Add and subtract in the profile's unit, so that pound users do not
+    // collect fractions from the stored kilograms.
+    final exercise = await (select(
+      exercises,
+    )..where((item) => item.id.equals(exerciseId))).getSingle();
+    final unit = await weightUnitForProfile(exercise.profileId);
+    return unit.toKg(
+      calculateProgression(
+        completedReps: reps,
+        lastPerformedWeight: unit.fromKg(baseWeight),
+        startingWeight: unit.fromKg(rule.startingWeight),
+        minReps: rule.minReps,
+        maxReps: rule.maxReps,
+        increaseWeight: unit.fromKg(rule.increaseWeight),
+        decreaseWeight: unit.fromKg(rule.decreaseWeight),
+      ).nextWeight,
+    );
   }
 
   Future<List<SetLog>> setLogsForSession(int sessionId) =>
