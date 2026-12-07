@@ -1,5 +1,6 @@
 package com.example.fitness_tracker
 
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -50,11 +51,14 @@ class MainActivity : FlutterActivity() {
                         val fileName = call.argument<String>("fileName")
                         val mimeType = call.argument<String>("mimeType")
                         val bytes = call.argument<ByteArray>("bytes")
+                        val folder = call.argument<String>("folder")
                         if (fileName == null || mimeType == null || bytes == null) {
                             result.error("invalid_arguments", "Backup file data is incomplete.", null)
                         } else {
                             try {
-                                result.success(saveBackupToDownloads(fileName, mimeType, bytes))
+                                result.success(
+                                    saveBackupToDownloads(fileName, mimeType, bytes, folder),
+                                )
                             } catch (error: Exception) {
                                 result.error("backup_save_failed", error.message, null)
                             }
@@ -96,6 +100,13 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "canChooseBackupDirectory" -> {
+                        result.success(
+                            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                .resolveActivity(packageManager) != null,
+                        )
+                    }
+
                     "getBackupDirectory" -> {
                         result.success(backupTree()?.toString())
                     }
@@ -133,8 +144,28 @@ class MainActivity : FlutterActivity() {
                                 ),
                             )
                         }
+                        // Photo pickers also claim this request, but cannot open
+                        // spreadsheets and can loop when the system picker is off.
+                        val (photoPickers, fileApps) = packageManager
+                            .queryIntentActivities(intent, 0)
+                            .map { it.activityInfo }
+                            .partition {
+                                it.packageName.contains("photo", ignoreCase = true) ||
+                                    it.packageName.endsWith("providers.media.module")
+                            }
+                        if (fileApps.isEmpty()) {
+                            pendingPickResult = null
+                            result.error("file_picker_unavailable", "No file manager found.", null)
+                            return@setMethodCallHandler
+                        }
+                        val chooser = Intent.createChooser(intent, null).putExtra(
+                            Intent.EXTRA_EXCLUDE_COMPONENTS,
+                            photoPickers
+                                .map { ComponentName(it.packageName, it.name) }
+                                .toTypedArray(),
+                        )
                         try {
-                            startActivityForResult(intent, pickBackupRequest)
+                            startActivityForResult(chooser, pickBackupRequest)
                         } catch (error: Exception) {
                             pendingPickResult = null
                             result.error("file_picker_unavailable", error.message, null)
@@ -286,11 +317,13 @@ class MainActivity : FlutterActivity() {
             val projection = arrayOf(
                 MediaStore.MediaColumns.DISPLAY_NAME,
                 MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.RELATIVE_PATH,
             )
+            val baseFolder = "${Environment.DIRECTORY_DOWNLOADS}/FitnessTracker/"
             val selection =
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
             val selectionArgs = arrayOf(
-                "${Environment.DIRECTORY_DOWNLOADS}/FitnessTracker/",
+                "$baseFolder%",
                 "%.xlsx",
             )
             contentResolver.query(
@@ -302,6 +335,8 @@ class MainActivity : FlutterActivity() {
             )?.use { cursor ->
                 val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val idIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val pathIndex =
+                    cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idIndex)
                     val uri = Uri.withAppendedPath(
@@ -310,21 +345,25 @@ class MainActivity : FlutterActivity() {
                     )
                     backups.add(
                         mapOf(
-                            "name" to cursor.getString(nameIndex),
+                            "name" to
+                                cursor.getString(pathIndex).removePrefix(baseFolder) +
+                                cursor.getString(nameIndex),
                             "uri" to uri.toString(),
                         ),
                     )
                 }
             }
         } else {
-            getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
-                ?.listFiles()
+            val documents = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+            documents
+                ?.walkTopDown()
+                ?.maxDepth(2)
                 ?.filter { it.isFile && it.extension.equals("xlsx", ignoreCase = true) }
                 ?.sortedByDescending { it.lastModified() }
                 ?.forEach { file ->
                     backups.add(
                         mapOf(
-                            "name" to file.name,
+                            "name" to file.relativeTo(documents).path,
                             "uri" to Uri.fromFile(file).toString(),
                         ),
                     )
@@ -343,12 +382,18 @@ class MainActivity : FlutterActivity() {
         return input.use { it.readBytes() }
     }
 
-    private fun saveBackupToDownloads(fileName: String, mimeType: String, bytes: ByteArray): String {
+    private fun saveBackupToDownloads(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        folder: String? = null,
+    ): String {
+        val subfolder = if (folder == null) "" else "/$folder"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FitnessTracker")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FitnessTracker$subfolder")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -364,11 +409,12 @@ class MainActivity : FlutterActivity() {
                 contentResolver.delete(uri, null, null)
                 throw error
             }
-            return "Downloads/FitnessTracker/$fileName"
+            return "Downloads/FitnessTracker$subfolder/$fileName"
         }
 
-        val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+        val documents = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
             ?: throw IOException("App documents storage is unavailable.")
+        val directory = if (folder == null) documents else File(documents, folder)
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create the backup directory.")
         }

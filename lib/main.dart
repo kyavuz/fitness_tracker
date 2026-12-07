@@ -2152,6 +2152,20 @@ class BackupPage extends ConsumerWidget {
                 return;
               }
               try {
+                final canChoose = await _fileAccessChannel.invokeMethod<bool>(
+                  'canChooseBackupDirectory',
+                );
+                if (canChoose != true) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Klasör seçici bulunamadı. Telefonun "Dosyalar" sistem uygulaması kapalı olabilir; o zamana kadar Excel dosyaları Downloads/FitnessTracker altına kaydedilir.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
                 final uri = await _fileAccessChannel.invokeMethod<String>(
                   'chooseBackupDirectory',
                 );
@@ -2351,7 +2365,14 @@ Future<Uint8List?> _pickExcelBackup() async {
     return file?.readAsBytes();
   } on PlatformException catch (error) {
     if (!Platform.isAndroid || error.code != 'explorer_not_found') rethrow;
-    return _fileAccessChannel.invokeMethod<Uint8List>('pickBackupFile');
+    try {
+      return await _fileAccessChannel.invokeMethod<Uint8List>('pickBackupFile');
+    } on PlatformException catch (error) {
+      if (error.code != 'file_picker_unavailable') rethrow;
+      throw const FormatException(
+        'Dosya seçici bulunamadı. Telefonun "Dosyalar" sistem uygulamasını etkinleştir.',
+      );
+    }
   }
 }
 
@@ -2416,6 +2437,19 @@ Future<Uint8List?> _chooseExcelBackup(BuildContext context) async {
   });
 }
 
+/// False when no folder is chosen and the phone has no folder picker, for
+/// example because the system "Files" app is disabled.
+Future<bool> _canUseBackupDirectory() async {
+  final current = await _fileAccessChannel.invokeMethod<String>(
+    'getBackupDirectory',
+  );
+  if (current != null) return true;
+  final canChoose = await _fileAccessChannel.invokeMethod<bool>(
+    'canChooseBackupDirectory',
+  );
+  return canChoose ?? false;
+}
+
 /// Android only lets the app write into a folder the user has picked once.
 Future<bool> _ensureBackupDirectory(BuildContext context) async {
   final current = await _fileAccessChannel.invokeMethod<String>(
@@ -2473,12 +2507,22 @@ Future<void> _exportProfile(
     final fileName =
         'fitness_tracker_${fileProfileName}_${DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now())}.xlsx';
     final String? savedLocation;
+    var usedDownloads = false;
     if (!Platform.isAndroid) {
       savedLocation = await _saveBackupFile(
         fileName: fileName,
         mimeType: _excelMimeType,
         bytes: bytes,
       );
+    } else if (!await _canUseBackupDirectory()) {
+      usedDownloads = true;
+      savedLocation = await _fileAccessChannel
+          .invokeMethod<String>('saveBackupToDownloads', {
+            'folder': fileProfileName,
+            'fileName': fileName,
+            'mimeType': _excelMimeType,
+            'bytes': bytes,
+          });
     } else if (context != null &&
         context.mounted &&
         await _ensureBackupDirectory(context)) {
@@ -2500,7 +2544,7 @@ Future<void> _exportProfile(
                 ? (automatic
                       ? 'Otomatik Excel yedeği kaydedilemedi'
                       : 'Kayıt iptal edildi')
-                : '${automatic ? 'Otomatik Excel yedeği' : 'Excel yedeği'} kaydedildi: $savedLocation',
+                : '${usedDownloads ? 'Klasör seçici bulunamadı. ' : ''}${automatic ? 'Otomatik Excel yedeği' : 'Excel yedeği'} kaydedildi: $savedLocation',
           ),
         ),
       );

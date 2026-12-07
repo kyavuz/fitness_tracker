@@ -79,6 +79,9 @@ own, so create `Fitness Tracker` in the folder picker and select it. The folder
 can be changed in the **Backup (Yedekleme)** tab, where a separate SQLite backup
 can also be exported.
 
+If the phone has no folder picker (for example, the system **Files** app is
+disabled), Excel files are saved to `Downloads/FitnessTracker/<profile>/`.
+
 ## Muscle visualization data and attribution
 
 The bundled exercise catalog (`assets/exercise_muscles.json`) is adapted and
