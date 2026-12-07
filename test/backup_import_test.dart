@@ -1,7 +1,7 @@
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fitness_tracker/main.dart' as app;
+import 'package:fitness_tracker/excel_backup.dart' as app;
 
 void main() {
   test('parses the complete app backup layout', () {
@@ -73,7 +73,7 @@ Excel _backup({bool oldLayout = false, bool invalidLink = false}) {
     excel['Settings'].appendRow([TextCellValue('key'), TextCellValue('value')]);
     excel['Settings'].appendRow([
       TextCellValue('format_version'),
-      IntCellValue(4),
+      IntCellValue(5),
     ]);
   }
 

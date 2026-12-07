@@ -538,11 +538,18 @@ class AppDatabase extends _$AppDatabase {
           .go();
       return;
     }
-    await into(sessionExerciseNotes).insertOnConflictUpdate(
+    await into(sessionExerciseNotes).insert(
       SessionExerciseNotesCompanion.insert(
         sessionId: sessionId,
         exerciseId: exerciseId,
         comment: trimmedComment,
+      ),
+      onConflict: DoUpdate(
+        (_) => SessionExerciseNotesCompanion(comment: Value(trimmedComment)),
+        target: [
+          sessionExerciseNotes.sessionId,
+          sessionExerciseNotes.exerciseId,
+        ],
       ),
     );
   }

@@ -654,6 +654,33 @@ void main() {
       await db.discardWorkoutSession(sessionId);
     },
   );
+
+  test('a saved exercise comment can be edited and removed', () async {
+    final profileId = await db.createProfile('Test');
+    final workoutId = await db.createWorkout(profileId, 'Workout A');
+    final exerciseId = await db.createExercise(profileId, 'Squat');
+    await db.addExerciseToWorkout(workoutId, exerciseId);
+    final sessionId = await db.createWorkoutSession(
+      profileId: profileId,
+      workoutId: workoutId,
+    );
+
+    Future<String?> save(String comment) async {
+      await db.updateSessionExerciseComment(
+        sessionId: sessionId,
+        exerciseId: exerciseId,
+        comment: comment,
+      );
+      return db.sessionExerciseComment(
+        sessionId: sessionId,
+        exerciseId: exerciseId,
+      );
+    }
+
+    expect(await save('first'), 'first');
+    expect(await save('second'), 'second');
+    expect(await save(''), isNull);
+  });
 }
 
 Future<int> _workoutWeekForSession(AppDatabase db, int sessionId) async {

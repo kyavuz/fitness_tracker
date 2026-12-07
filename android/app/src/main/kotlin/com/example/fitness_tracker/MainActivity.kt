@@ -77,6 +77,16 @@ class MainActivity : FlutterActivity() {
                                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
                             )
+                            // Open the picker at the top of the shared storage.
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                putExtra(
+                                    DocumentsContract.EXTRA_INITIAL_URI,
+                                    DocumentsContract.buildDocumentUri(
+                                        "com.android.externalstorage.documents",
+                                        "primary:",
+                                    ),
+                                )
+                            }
                         }
                         try {
                             startActivityForResult(intent, chooseBackupDirectoryRequest)
@@ -87,21 +97,19 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "getBackupDirectory" -> {
-                        result.success(
-                            getSharedPreferences("fitness_tracker_backups", MODE_PRIVATE)
-                                .getString("tree_uri", null),
-                        )
+                        result.success(backupTree()?.toString())
                     }
 
-                    "saveAutoExcelBackup" -> {
+                    "saveExcelBackup" -> {
+                        val folder = call.argument<String>("folder")
                         val fileName = call.argument<String>("fileName")
                         val mimeType = call.argument<String>("mimeType")
                         val bytes = call.argument<ByteArray>("bytes")
-                        if (fileName == null || mimeType == null || bytes == null) {
+                        if (folder == null || fileName == null || mimeType == null || bytes == null) {
                             result.error("invalid_arguments", "Backup file data is incomplete.", null)
                         } else {
                             try {
-                                result.success(saveAutoExcelBackup(fileName, mimeType, bytes))
+                                result.success(saveExcelBackup(folder, fileName, mimeType, bytes))
                             } catch (error: Exception) {
                                 result.error("backup_save_failed", error.message, null)
                             }
@@ -190,8 +198,90 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private data class BackupDocument(
+        val uri: Uri,
+        val id: String,
+        val name: String,
+        val isDirectory: Boolean,
+        val modifiedAt: Long,
+    )
+
+    /** The chosen backup folder, or null if none is chosen or it is gone. */
+    private fun backupTree(): Uri? {
+        val stored = getSharedPreferences("fitness_tracker_backups", MODE_PRIVATE)
+            .getString("tree_uri", null) ?: return null
+        val tree = Uri.parse(stored)
+        val writable = contentResolver.persistedUriPermissions
+            .any { it.uri == tree && it.isWritePermission }
+        if (!writable) return null
+        return try {
+            val root = DocumentsContract.buildDocumentUriUsingTree(
+                tree,
+                DocumentsContract.getTreeDocumentId(tree),
+            )
+            contentResolver.query(
+                root,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null,
+                null,
+                null,
+            )?.use { if (it.moveToFirst()) tree else null }
+        } catch (error: Exception) {
+            null
+        }
+    }
+
+    private fun children(tree: Uri, parentId: String): List<BackupDocument> {
+        val documents = mutableListOf<BackupDocument>()
+        contentResolver.query(
+            DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId),
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            ),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                documents.add(
+                    BackupDocument(
+                        uri = DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                        id = id,
+                        name = cursor.getString(1),
+                        isDirectory =
+                            cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                        modifiedAt = cursor.getLong(3),
+                    ),
+                )
+            }
+        }
+        return documents
+    }
+
+    private fun listFolderBackups(): List<Map<String, String>> {
+        val tree = backupTree() ?: return emptyList()
+        val found = mutableListOf<Pair<String, BackupDocument>>()
+        for (entry in children(tree, DocumentsContract.getTreeDocumentId(tree))) {
+            if (entry.isDirectory) {
+                children(tree, entry.id).forEach { found.add("${entry.name}/${it.name}" to it) }
+            } else {
+                found.add(entry.name to entry)
+            }
+        }
+        return found
+            .filter { !it.second.isDirectory && it.first.endsWith(".xlsx", ignoreCase = true) }
+            .sortedByDescending { it.second.modifiedAt }
+            .map { mapOf("name" to it.first, "uri" to it.second.uri.toString()) }
+    }
+
     private fun listExcelBackups(): List<Map<String, String>> {
         val backups = mutableListOf<Map<String, String>>()
+        backups.addAll(listFolderBackups())
+        // Backups written by earlier versions stay selectable.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val projection = arrayOf(
                 MediaStore.MediaColumns.DISPLAY_NAME,
@@ -287,19 +377,27 @@ class MainActivity : FlutterActivity() {
         return file.absolutePath
     }
 
-    private fun saveAutoExcelBackup(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val treeUriString = getSharedPreferences("fitness_tracker_backups", MODE_PRIVATE)
-            .getString("tree_uri", null)
-        if (treeUriString == null) {
-            return saveBackupToDownloads(fileName, mimeType, bytes)
-        }
-
-        val treeUri = Uri.parse(treeUriString)
-        val documentId = DocumentsContract.getTreeDocumentId(treeUri)
-        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+    private fun saveExcelBackup(
+        folder: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): String {
+        val tree = backupTree() ?: throw IOException("No backup folder is selected.")
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val directoryUri = children(tree, rootId)
+            .firstOrNull { it.isDirectory && it.name.equals(folder, ignoreCase = true) }
+            ?.uri
+            ?: DocumentsContract.createDocument(
+                contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                folder,
+            )
+            ?: throw IOException("Could not create the profile folder.")
         val fileUri = DocumentsContract.createDocument(
             contentResolver,
-            parentUri,
+            directoryUri,
             mimeType,
             fileName,
         ) ?: throw IOException("Could not create the backup in the selected folder.")
@@ -307,9 +405,9 @@ class MainActivity : FlutterActivity() {
             contentResolver.openOutputStream(fileUri)?.use { it.write(bytes) }
                 ?: throw IOException("Could not open the selected backup folder.")
         } catch (error: Exception) {
-            contentResolver.delete(fileUri, null, null)
+            DocumentsContract.deleteDocument(contentResolver, fileUri)
             throw error
         }
-        return "$treeUriString/$fileName"
+        return "${rootId.substringAfter(':')}/$folder/$fileName"
     }
 }
