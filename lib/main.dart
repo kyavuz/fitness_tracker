@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'about_licenses.dart';
@@ -2368,27 +2367,6 @@ class BackupPage extends ConsumerWidget {
             ),
           ),
         ),
-        TutorialTarget(
-          id: 'backup.sqlite',
-          child: Card(
-            child: ListTile(
-              leading: const Icon(Icons.storage),
-              title: const Text('Yerel SQLite yedeği'),
-              subtitle: const Text(
-                'Veritabanının güvenli kopyasını dışa aktar',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('SQLite yedeği hazırlanıyor...'),
-                  ),
-                );
-                await _exportSqliteBackup(db, context);
-              },
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -2908,41 +2886,6 @@ Future<void> _exportProfile(
     if (context != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Excel dışa aktarma hatası: $error')),
-      );
-    }
-  }
-}
-
-Future<void> _exportSqliteBackup(AppDatabase db, BuildContext context) async {
-  try {
-    await db.customStatement('PRAGMA wal_checkpoint(FULL)');
-    final directory = await getApplicationDocumentsDirectory();
-    final source = File('${directory.path}/fitness_tracker.sqlite');
-    if (!await source.exists()) {
-      throw Exception('Yerel veritabanı bulunamadı');
-    }
-    final bytes = await source.readAsBytes();
-    final savedLocation = await _saveBackupFile(
-      fileName:
-          'fitness_tracker_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.sqlite',
-      mimeType: 'application/vnd.sqlite3',
-      bytes: bytes,
-    );
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            savedLocation == null
-                ? 'Kayıt iptal edildi'
-                : 'SQLite yedeği kaydedildi: $savedLocation',
-          ),
-        ),
-      );
-    }
-  } catch (error) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('SQLite yedeği oluşturulamadı: $error')),
       );
     }
   }

@@ -98,8 +98,7 @@ after each completed workout. On Android, both go to a folder that you pick
 once, in a subfolder named after the profile (`Fitness Tracker/<profile>/`).
 Android does not allow apps to create that folder in the storage root on their
 own, so create `Fitness Tracker` in the folder picker and select it. The folder
-can be changed in **Settings**. A separate SQLite backup can be exported from the
-**Backup (Yedekleme)** tab.
+can be changed in **Settings**.
 
 If the phone has no folder picker (for example, the system **Files** app is
 disabled), Excel files are saved to `Downloads/FitnessTracker/<profile>/`.

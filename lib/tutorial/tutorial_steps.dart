@@ -145,12 +145,6 @@ const tutorialSteps = <TutorialStep>[
     initial: true,
   ),
   TutorialStep(
-    'backup.sqlite',
-    'Yerel SQLite yedeği',
-    'Excel tek profili okunabilir biçimde kaydeder ve geri yüklenebilir. Bu ise tüm profillerin veritabanını olduğu gibi kopyalayan ek bir güvencedir; uygulama içinden geri yüklenemez.',
-    initial: true,
-  ),
-  TutorialStep(
     'settings.unit',
     'Ağırlık birimi',
     'Bu profilde ağırlıkların kg mı lb mi gösterileceğini seç.',

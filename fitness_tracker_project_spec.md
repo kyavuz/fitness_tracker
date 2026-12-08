@@ -81,8 +81,7 @@ güncelliğini ve Flutter uyumluluğunu doğrula.
     Önerilen sayfalar: Profiles, Program, Workouts, Exercises, Rules,
     Sessions, Set Details, Measurements, Settings.
 -   Kullanıcı Android dosya/klasör seçiciyle yedek konumunu
-    belirleyebilsin. Ayrıca SQLite veritabanının bağımsız yerel yedeği
-    tutulsun.
+    belirleyebilsin.
 -   Uygulamanın ürettiği Excel daha sonra içe aktarıldığında program ve
     geçmiş kaldığı yerden devam edebilsin.
 -   İçe aktarmadan önce doğrulama ve önizleme göster. Mevcut veriyi
