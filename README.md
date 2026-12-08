@@ -23,6 +23,8 @@ workout programs for multiple profiles and track their progress.
   (Kaydetmeden çık)** when leaving a workout.
 - Follow weekly workout cycles, see completed workout statuses, and browse
   history grouped by week.
+- Learn each page from short tutorial balloons on first use, and replay them
+  from **Settings**.
 - Delete a workout or clear its contents.
 - Export Excel backups, restore from a full backup, and map exercise names
   from external Excel files.
@@ -36,6 +38,16 @@ workouts, history, and Excel files are shown in that unit; weights are always
 stored in kilograms. During a workout, the other unit's value is shown under
 each weight field, and the **kg ⇄ lb** chip lets you type one exercise in the
 other unit, for machines labelled differently.
+
+## Adding a tutorial step
+
+1. Add a `TutorialStep` with a new, unique `id` to
+   `lib/tutorial/tutorial_steps.dart`, without `initial: true`.
+2. Wrap the widget it explains with `TutorialTarget(id: ...)`. In a list, set
+   `enabled` so that only one item is a target.
+
+After updating, people see only the steps they have not seen. Never rename or
+reuse an `id`.
 
 ## Technology and data
 

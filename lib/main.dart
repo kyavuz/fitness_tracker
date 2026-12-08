@@ -17,6 +17,7 @@ import 'database.dart';
 import 'excel_backup.dart';
 import 'muscle_support.dart';
 import 'progression.dart';
+import 'tutorial/tutorial.dart';
 import 'units.dart';
 
 Future<void> main() async {
@@ -36,11 +37,11 @@ const _fileAccessChannel = MethodChannel('fitness_tracker/file_access');
 const _excelMimeType =
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-class FitnessApp extends StatelessWidget {
+class FitnessApp extends ConsumerWidget {
   const FitnessApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     const seed = Color(0xFF64D3A8);
     final lightScheme = ColorScheme.fromSeed(
       seedColor: seed,
@@ -50,49 +51,57 @@ class FitnessApp extends StatelessWidget {
       seedColor: seed,
       brightness: Brightness.dark,
     );
-    return MaterialApp(
-      title: 'Fitness Tracker',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: lightScheme,
-        scaffoldBackgroundColor: const Color(0xFFF3F7F5),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
-        ),
+    return TutorialHost(
+      createStore: () => TutorialStore(
+        hasProfiles: () async {
+          final db = ref.read(databaseProvider);
+          return (await (db.select(db.profiles)..limit(1)).get()).isNotEmpty;
+        },
       ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: darkScheme,
-        scaffoldBackgroundColor: const Color(0xFF111713),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          color: const Color(0xFF1A221E),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+      child: MaterialApp(
+        title: 'Fitness Tracker',
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: lightScheme,
+          scaffoldBackgroundColor: const Color(0xFFF3F7F5),
+          cardTheme: CardThemeData(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF202A24),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
+        darkTheme: ThemeData(
+          useMaterial3: true,
+          colorScheme: darkScheme,
+          scaffoldBackgroundColor: const Color(0xFF111713),
+          cardTheme: CardThemeData(
+            elevation: 0,
+            color: const Color(0xFF1A221E),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xFF202A24),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
+        themeMode: ThemeMode.dark,
+        home: const ProfileScreen(),
       ),
-      themeMode: ThemeMode.dark,
-      home: const ProfileScreen(),
     );
   }
 }
@@ -192,15 +201,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final name = await _prompt(context, 'Yeni profil');
-          if (name != null && name.trim().isNotEmpty) {
-            await db.createProfile(name.trim());
-          }
-        },
-        icon: const Icon(Icons.person_add),
-        label: const Text('Profil oluştur'),
+      floatingActionButton: TutorialTarget(
+        id: 'profiles.create',
+        child: FloatingActionButton.extended(
+          onPressed: () async {
+            final name = await _prompt(context, 'Yeni profil');
+            if (name != null && name.trim().isNotEmpty) {
+              await db.createProfile(name.trim());
+            }
+          },
+          icon: const Icon(Icons.person_add),
+          label: const Text('Profil oluştur'),
+        ),
       ),
     );
   }
@@ -242,10 +254,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: Text(profile.name),
         actions: [
-          IconButton(
-            tooltip: 'Ayarlar',
-            icon: const Icon(Icons.settings),
-            onPressed: _openSettings,
+          TutorialTarget(
+            id: 'home.settings',
+            child: IconButton(
+              tooltip: 'Ayarlar',
+              icon: const Icon(Icons.settings),
+              onPressed: _openSettings,
+            ),
           ),
           IconButton(
             tooltip: 'Profili değiştir',
@@ -255,21 +270,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
       body: pages[tab],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (value) => setState(() => tab = value),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.sports_gymnastics),
-            label: 'Hareketler',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.fitness_center),
-            label: 'Workoutlar',
-          ),
-          NavigationDestination(icon: Icon(Icons.history), label: 'Geçmiş'),
-          NavigationDestination(icon: Icon(Icons.backup), label: 'Yedek'),
-        ],
+      bottomNavigationBar: TutorialTarget(
+        id: 'home.navigation',
+        child: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (value) => setState(() => tab = value),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.sports_gymnastics),
+              label: 'Hareketler',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.fitness_center),
+              label: 'Workoutlar',
+            ),
+            NavigationDestination(icon: Icon(Icons.history), label: 'Geçmiş'),
+            NavigationDestination(icon: Icon(Icons.backup), label: 'Yedek'),
+          ],
+        ),
       ),
     );
   }
@@ -465,7 +483,7 @@ class ExercisesPage extends ConsumerWidget {
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
-                  'Henüz hareket tanımlanmamış.\nWorkout içinde bir hareket adı girerek oluşturabilirsin.',
+                  'Henüz hareket tanımlanmamış.\nAşağıdaki "Hareket" butonuyla ekleyebilirsin.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -494,40 +512,44 @@ class ExercisesPage extends ConsumerWidget {
                       );
                     },
                   ),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (value) async {
-                      if (value == 'edit') {
-                        await _editProfileExercise(
-                          context,
-                          db,
-                          profile,
-                          exercise,
-                        );
-                      } else if (value == 'muscles') {
-                        await showExerciseMuscles(context, db, exercise);
-                      } else if (value == 'delete') {
-                        final confirmed = await _confirm(
-                          context,
-                          '${exercise.name} hareketi silinsin mi? İlişkili workout kayıtlarından kaldırılır.',
-                        );
-                        if (confirmed) {
-                          await (db.delete(
-                            db.exercises,
-                          )..where((e) => e.id.equals(exercise.id))).go();
+                  trailing: TutorialTarget(
+                    id: 'exercises.menu',
+                    enabled: index == 0,
+                    child: PopupMenuButton<String>(
+                      onSelected: (value) async {
+                        if (value == 'edit') {
+                          await _editProfileExercise(
+                            context,
+                            db,
+                            profile,
+                            exercise,
+                          );
+                        } else if (value == 'muscles') {
+                          await showExerciseMuscles(context, db, exercise);
+                        } else if (value == 'delete') {
+                          final confirmed = await _confirm(
+                            context,
+                            '${exercise.name} hareketi silinsin mi? İlişkili workout kayıtlarından kaldırılır.',
+                          );
+                          if (confirmed) {
+                            await (db.delete(
+                              db.exercises,
+                            )..where((e) => e.id.equals(exercise.id))).go();
+                          }
                         }
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'muscles',
-                        child: Text('Kas grupları'),
-                      ),
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text('Kuralları düzenle'),
-                      ),
-                      PopupMenuItem(value: 'delete', child: Text('Sil')),
-                    ],
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'muscles',
+                          child: Text('Kas grupları'),
+                        ),
+                        PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Kuralları düzenle'),
+                        ),
+                        PopupMenuItem(value: 'delete', child: Text('Sil')),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -535,54 +557,57 @@ class ExercisesPage extends ConsumerWidget {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final selection = await showExerciseNamePicker(context);
-          if (selection == null || !context.mounted) return;
-          final name = selection.name.trim();
-          final candidates = await (db.select(
-            db.exercises,
-          )..where((e) => e.profileId.equals(profile.id))).get();
-          Exercise? existing;
-          for (final candidate in candidates) {
-            if (candidate.name == name) {
-              existing = candidate;
-              break;
+      floatingActionButton: TutorialTarget(
+        id: 'exercises.add',
+        child: FloatingActionButton.extended(
+          onPressed: () async {
+            final selection = await showExerciseNamePicker(context);
+            if (selection == null || !context.mounted) return;
+            final name = selection.name.trim();
+            final candidates = await (db.select(
+              db.exercises,
+            )..where((e) => e.profileId.equals(profile.id))).get();
+            Exercise? existing;
+            for (final candidate in candidates) {
+              if (candidate.name == name) {
+                existing = candidate;
+                break;
+              }
             }
-          }
-          if (existing != null) {
+            if (existing != null) {
+              final entry = selection.catalogEntry;
+              if (entry != null) {
+                await db.setExerciseMuscleMapping(
+                  exerciseId: existing.id,
+                  muscleMappingJson: ExerciseMuscleMapping.catalog(
+                    entry.id,
+                  ).toJson(),
+                );
+              }
+              if (!context.mounted) return;
+              await _editProfileExercise(context, db, profile, existing);
+              return;
+            }
+            final id = await db.createExercise(profile.id, name);
             final entry = selection.catalogEntry;
             if (entry != null) {
               await db.setExerciseMuscleMapping(
-                exerciseId: existing.id,
+                exerciseId: id,
                 muscleMappingJson: ExerciseMuscleMapping.catalog(
                   entry.id,
                 ).toJson(),
               );
             }
             if (!context.mounted) return;
-            await _editProfileExercise(context, db, profile, existing);
-            return;
-          }
-          final id = await db.createExercise(profile.id, name);
-          final entry = selection.catalogEntry;
-          if (entry != null) {
-            await db.setExerciseMuscleMapping(
-              exerciseId: id,
-              muscleMappingJson: ExerciseMuscleMapping.catalog(
-                entry.id,
-              ).toJson(),
-            );
-          }
-          if (!context.mounted) return;
-          final exercise = await (db.select(
-            db.exercises,
-          )..where((e) => e.id.equals(id))).getSingle();
-          if (!context.mounted) return;
-          await _editProfileExercise(context, db, profile, exercise);
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Hareket'),
+            final exercise = await (db.select(
+              db.exercises,
+            )..where((e) => e.id.equals(id))).getSingle();
+            if (!context.mounted) return;
+            await _editProfileExercise(context, db, profile, exercise);
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('Hareket'),
+        ),
       ),
     );
   }
@@ -688,42 +713,50 @@ class WorkoutsPage extends ConsumerWidget {
                     )
                   : Column(
                       children: [
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Hafta $weekNumber',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w800),
+                        TutorialTarget(
+                          id: 'workouts.week',
+                          child: Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Hafta $weekNumber',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                '${completedIds.where((id) => workouts.any((w) => w.id == id)).length}/${workouts.length} tamamlandı',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              IconButton(
-                                tooltip: 'Tüm programın kas dağılımı',
-                                onPressed: () => showWorkoutMuscleSummary(
-                                  context,
-                                  db,
-                                  profile.id,
+                                Text(
+                                  '${completedIds.where((id) => workouts.any((w) => w.id == id)).length}/${workouts.length} tamamlandı',
+                                  style: Theme.of(context).textTheme.bodySmall,
                                 ),
-                                icon: const Icon(Icons.accessibility_new),
-                              ),
-                            ],
+                                TutorialTarget(
+                                  id: 'workouts.muscles',
+                                  child: IconButton(
+                                    tooltip: 'Tüm programın kas dağılımı',
+                                    onPressed: () => showWorkoutMuscleSummary(
+                                      context,
+                                      db,
+                                      profile.id,
+                                    ),
+                                    icon: const Icon(Icons.accessibility_new),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         Expanded(
@@ -737,63 +770,71 @@ class WorkoutsPage extends ConsumerWidget {
                               final statusColor = completed
                                   ? Colors.green
                                   : Colors.redAccent;
-                              return Card(
-                                color: statusColor.withValues(alpha: 0.12),
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: statusColor,
-                                    foregroundColor: Colors.white,
-                                    child: Icon(
-                                      completed ? Icons.check : Icons.close,
+                              return TutorialTarget(
+                                id: 'workouts.item',
+                                enabled: i == 0,
+                                child: Card(
+                                  color: statusColor.withValues(alpha: 0.12),
+                                  child: ListTile(
+                                    leading: CircleAvatar(
+                                      backgroundColor: statusColor,
+                                      foregroundColor: Colors.white,
+                                      child: Icon(
+                                        completed ? Icons.check : Icons.close,
+                                      ),
                                     ),
-                                  ),
-                                  title: Text(workouts[i].name),
-                                  subtitle: Text(
-                                    completed
-                                        ? 'Bu hafta tamamlandı'
-                                        : 'Bu hafta bekliyor',
-                                  ),
-                                  trailing: PopupMenuButton<String>(
-                                    onSelected: (value) async {
-                                      if (value == 'delete') {
-                                        final confirmed = await _confirm(
-                                          context,
-                                          '${workouts[i].name} workoutu silinsin mi?',
-                                        );
-                                        if (confirmed) {
-                                          await (db.delete(db.workouts)..where(
-                                                (w) =>
-                                                    w.id.equals(workouts[i].id),
-                                              ))
-                                              .go();
+                                    title: Text(workouts[i].name),
+                                    subtitle: Text(
+                                      completed
+                                          ? 'Bu hafta tamamlandı'
+                                          : 'Bu hafta bekliyor',
+                                    ),
+                                    trailing: PopupMenuButton<String>(
+                                      onSelected: (value) async {
+                                        if (value == 'delete') {
+                                          final confirmed = await _confirm(
+                                            context,
+                                            '${workouts[i].name} workoutu silinsin mi?',
+                                          );
+                                          if (confirmed) {
+                                            await (db.delete(db.workouts)
+                                                  ..where(
+                                                    (w) => w.id.equals(
+                                                      workouts[i].id,
+                                                    ),
+                                                  ))
+                                                .go();
+                                          }
+                                        } else if (value == 'clear') {
+                                          final confirmed = await _confirm(
+                                            context,
+                                            '${workouts[i].name} içindeki tüm hareketler çıkarılsın mı? Workout ve geçmiş oturumlar korunur.',
+                                          );
+                                          if (confirmed) {
+                                            await db.clearWorkout(
+                                              workouts[i].id,
+                                            );
+                                          }
                                         }
-                                      } else if (value == 'clear') {
-                                        final confirmed = await _confirm(
-                                          context,
-                                          '${workouts[i].name} içindeki tüm hareketler çıkarılsın mı? Workout ve geçmiş oturumlar korunur.',
-                                        );
-                                        if (confirmed) {
-                                          await db.clearWorkout(workouts[i].id);
-                                        }
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'clear',
-                                        child: Text('İçeriğini temizle'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Sil'),
-                                      ),
-                                    ],
-                                  ),
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => WorkoutDetailPage(
-                                        profile: profile,
-                                        workout: workouts[i],
+                                      },
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(
+                                          value: 'clear',
+                                          child: Text('İçeriğini temizle'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Text('Sil'),
+                                        ),
+                                      ],
+                                    ),
+                                    onTap: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => WorkoutDetailPage(
+                                          profile: profile,
+                                          workout: workouts[i],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -804,14 +845,17 @@ class WorkoutsPage extends ConsumerWidget {
                         ),
                       ],
                     ),
-              floatingActionButton: FloatingActionButton(
-                onPressed: () async {
-                  final name = await _prompt(context, 'Workout adı');
-                  if (name != null && name.trim().isNotEmpty) {
-                    await db.createWorkout(profile.id, name.trim());
-                  }
-                },
-                child: const Icon(Icons.add),
+              floatingActionButton: TutorialTarget(
+                id: 'workouts.add',
+                child: FloatingActionButton(
+                  onPressed: () async {
+                    final name = await _prompt(context, 'Workout adı');
+                    if (name != null && name.trim().isNotEmpty) {
+                      await db.createWorkout(profile.id, name.trim());
+                    }
+                  },
+                  child: const Icon(Icons.add),
+                ),
               ),
             );
           },
@@ -856,10 +900,17 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: FilledButton.icon(
-              onPressed: () => _startWorkout(db),
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Başlat'),
+            child: StreamBuilder<List<WorkoutExercise>>(
+              stream: links.watch(),
+              builder: (context, snapshot) => TutorialTarget(
+                id: 'detail.start',
+                enabled: snapshot.data?.isNotEmpty ?? false,
+                child: FilledButton.icon(
+                  onPressed: () => _startWorkout(db),
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Başlat'),
+                ),
+              ),
             ),
           ),
         ],
@@ -934,39 +985,44 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                                           Icons.accessibility_new,
                                         ),
                                       ),
-                                      PopupMenuButton<String>(
-                                        onSelected: (value) async {
-                                          if (value == 'edit') {
-                                            await _editRule(
-                                              context,
-                                              db,
-                                              exercise,
-                                            );
-                                          } else if (value == 'remove') {
-                                            final confirmed = await _confirm(
-                                              context,
-                                              '${exercise.name} bu workouttan çıkarılsın mı?',
-                                            );
-                                            if (confirmed) {
-                                              await (db.delete(
-                                                    db.workoutExercises,
-                                                  )..where(
-                                                    (l) => l.id.equals(link.id),
-                                                  ))
-                                                  .go();
+                                      TutorialTarget(
+                                        id: 'detail.menu',
+                                        enabled: i == 0,
+                                        child: PopupMenuButton<String>(
+                                          onSelected: (value) async {
+                                            if (value == 'edit') {
+                                              await _editRule(
+                                                context,
+                                                db,
+                                                exercise,
+                                              );
+                                            } else if (value == 'remove') {
+                                              final confirmed = await _confirm(
+                                                context,
+                                                '${exercise.name} bu workouttan çıkarılsın mı?',
+                                              );
+                                              if (confirmed) {
+                                                await (db.delete(
+                                                      db.workoutExercises,
+                                                    )..where(
+                                                      (l) =>
+                                                          l.id.equals(link.id),
+                                                    ))
+                                                    .go();
+                                              }
                                             }
-                                          }
-                                        },
-                                        itemBuilder: (_) => const [
-                                          PopupMenuItem(
-                                            value: 'edit',
-                                            child: Text('Kuralları düzenle'),
-                                          ),
-                                          PopupMenuItem(
-                                            value: 'remove',
-                                            child: Text('Workouttan çıkar'),
-                                          ),
-                                        ],
+                                          },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(
+                                              value: 'edit',
+                                              child: Text('Kuralları düzenle'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'remove',
+                                              child: Text('Workouttan çıkar'),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -979,80 +1035,91 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
               ),
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    final linked =
-                        await (db.select(db.workoutExercises)..where(
-                              (link) =>
-                                  link.workoutId.equals(widget.workout.id),
-                            ))
-                            .get();
-                    final linkedIds = linked
-                        .map((link) => link.exerciseId)
-                        .toSet();
-                    final candidates =
-                        await (db.select(db.exercises)..where(
-                              (exercise) =>
-                                  exercise.profileId.equals(widget.profile.id),
-                            ))
-                            .get();
-                    final available = candidates
-                        .where((exercise) => !linkedIds.contains(exercise.id))
-                        .toList();
-                    if (available.isEmpty) {
+                child: TutorialTarget(
+                  id: 'detail.add',
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      final linked =
+                          await (db.select(db.workoutExercises)..where(
+                                (link) =>
+                                    link.workoutId.equals(widget.workout.id),
+                              ))
+                              .get();
+                      final linkedIds = linked
+                          .map((link) => link.exerciseId)
+                          .toSet();
+                      final candidates =
+                          await (db.select(db.exercises)..where(
+                                (exercise) => exercise.profileId.equals(
+                                  widget.profile.id,
+                                ),
+                              ))
+                              .get();
+                      final available = candidates
+                          .where((exercise) => !linkedIds.contains(exercise.id))
+                          .toList();
+                      if (available.isEmpty) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Eklenebilecek yeni hareket yok. Önce Hareketler sekmesinden hareket tanımlayın.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
                       if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Eklenebilecek yeni hareket yok. Önce Hareketler sekmesinden hareket tanımlayın.',
+                      final exercise = await showModalBottomSheet<Exercise>(
+                        context: context,
+                        showDragHandle: true,
+                        builder: (_) => SafeArea(
+                          child: ListView(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  12,
+                                  8,
+                                ),
+                                child: Text(
+                                  'Hareket seç',
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              for (final candidate in available)
+                                Card(
+                                  child: ListTile(
+                                    leading: const Icon(
+                                      Icons.sports_gymnastics,
+                                    ),
+                                    title: Text(candidate.name),
+                                    trailing: const Icon(
+                                      Icons.add_circle_outline,
+                                    ),
+                                    onTap: () =>
+                                        Navigator.pop(context, candidate),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       );
-                      return;
-                    }
-                    if (!context.mounted) return;
-                    final exercise = await showModalBottomSheet<Exercise>(
-                      context: context,
-                      showDragHandle: true,
-                      builder: (_) => SafeArea(
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                              child: Text(
-                                'Hareket seç',
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            for (final candidate in available)
-                              Card(
-                                child: ListTile(
-                                  leading: const Icon(Icons.sports_gymnastics),
-                                  title: Text(candidate.name),
-                                  trailing: const Icon(
-                                    Icons.add_circle_outline,
-                                  ),
-                                  onTap: () =>
-                                      Navigator.pop(context, candidate),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                    if (exercise == null) return;
-                    await db.addExerciseToWorkout(
-                      widget.workout.id,
-                      exercise.id,
-                    );
-                    if (!context.mounted) return;
-                    await _editRule(context, db, exercise);
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('Hareket ekle'),
+                      if (exercise == null) return;
+                      await db.addExerciseToWorkout(
+                        widget.workout.id,
+                        exercise.id,
+                      );
+                      if (!context.mounted) return;
+                      await _editRule(context, db, exercise);
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('Hareket ekle'),
+                  ),
                 ),
               ),
             ],
@@ -1217,6 +1284,12 @@ class _RuleDialogState extends State<_RuleDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Setlerin ortalama tekrarı maksimuma ulaşırsa ağırlık artar, minimumun altında kalırsa azalır, arada kalırsa aynı kalır. Boş set 0 sayılır; hiç tekrar girilmezse ağırlık değişmez.',
+              ),
+            ),
             _field(sets, 'Set sayısı'),
             _field(min, 'Minimum tekrar'),
             _field(max, 'Maksimum tekrar'),
@@ -1436,16 +1509,21 @@ class _SessionPageState extends ConsumerState<SessionPage>
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: SizedBox(
               height: 52,
-              child: FilledButton.icon(
-                onPressed: saving ? null : () => _finish(db),
-                icon: saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(saving ? 'Kaydediliyor...' : 'Antrenmanı tamamla'),
+              child: TutorialTarget(
+                id: 'session.finish',
+                child: FilledButton.icon(
+                  onPressed: saving ? null : () => _finish(db),
+                  icon: saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.check_circle_outline),
+                  label: Text(
+                    saving ? 'Kaydediliyor...' : 'Antrenmanı tamamla',
+                  ),
+                ),
               ),
             ),
           ),
@@ -1470,7 +1548,12 @@ class _SessionPageState extends ConsumerState<SessionPage>
         builder: (_, exerciseSnapshot) {
           final exercise = exerciseSnapshot.data;
           if (exercise == null) return const SizedBox.shrink();
-          return _exerciseCard(db, exercise, previousPerformances[exercise.id]);
+          return _exerciseCard(
+            db,
+            exercise,
+            previousPerformances[exercise.id],
+            showTutorial: index == 0,
+          );
         },
       ),
     );
@@ -1561,8 +1644,9 @@ class _SessionPageState extends ConsumerState<SessionPage>
   Widget _exerciseCard(
     AppDatabase db,
     Exercise exercise,
-    ExerciseLastPerformance? previousPerformance,
-  ) {
+    ExerciseLastPerformance? previousPerformance, {
+    required bool showTutorial,
+  }) {
     return FutureBuilder<ExerciseRule?>(
       future: db.ruleForExercise(exercise.id),
       builder: (context, snapshot) {
@@ -1660,13 +1744,17 @@ class _SessionPageState extends ConsumerState<SessionPage>
                               ),
                             ),
                             const Spacer(),
-                            ActionChip(
-                              tooltip: 'Ağırlık birimini değiştir',
-                              avatar: const Icon(Icons.swap_horiz, size: 18),
-                              label: Text(
-                                '${_unit.label} ⇄ ${_unit.other.label}',
+                            TutorialTarget(
+                              id: 'session.unit',
+                              enabled: showTutorial,
+                              child: ActionChip(
+                                tooltip: 'Ağırlık birimini değiştir',
+                                avatar: const Icon(Icons.swap_horiz, size: 18),
+                                label: Text(
+                                  '${_unit.label} ⇄ ${_unit.other.label}',
+                                ),
+                                onPressed: () => _toggleInputUnit(exercise.id),
                               ),
-                              onPressed: () => _toggleInputUnit(exercise.id),
                             ),
                           ],
                         ),
@@ -1776,92 +1864,108 @@ class _SessionPageState extends ConsumerState<SessionPage>
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: TextField(
-                                  controller: reps[key],
-                                  textAlign: TextAlign.center,
-                                  keyboardType: TextInputType.number,
-                                  onChanged: (_) =>
-                                      _queueSetSave(db, exercise.id, setIndex),
-                                  decoration: InputDecoration(
-                                    labelText: 'Tekrar',
-                                    // A blank helper keeps both fields level.
-                                    helperText: previousPerformance == null
-                                        ? ' '
-                                        : 'Son: ${previousPerformance.repsBySet[setIndex] ?? '—'} tekrar',
-                                    helperStyle: TextStyle(fontSize: 10),
-                                    helperMaxLines: 1,
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 12,
+                                child: TutorialTarget(
+                                  id: 'session.reps',
+                                  enabled: showTutorial && setIndex == 0,
+                                  child: TextField(
+                                    controller: reps[key],
+                                    textAlign: TextAlign.center,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) => _queueSetSave(
+                                      db,
+                                      exercise.id,
+                                      setIndex,
+                                    ),
+                                    decoration: InputDecoration(
+                                      labelText: 'Tekrar',
+                                      // A blank helper keeps both fields level.
+                                      helperText: previousPerformance == null
+                                          ? ' '
+                                          : 'Son: ${previousPerformance.repsBySet[setIndex] ?? '—'} tekrar',
+                                      helperStyle: TextStyle(fontSize: 10),
+                                      helperMaxLines: 1,
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 12,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: ValueListenableBuilder(
-                                  valueListenable: weights[key]!,
-                                  builder: (context, _, _) {
-                                    final kg = weightsKg[key];
-                                    return TextField(
-                                      controller: weights[key],
-                                      textAlign: TextAlign.center,
-                                      onChanged: (text) {
-                                        final value = parseNumber(text);
-                                        weightsKg[key] = value == null
-                                            ? null
-                                            : inputUnit.toKg(value);
-                                        _queueSetSave(
-                                          db,
-                                          exercise.id,
-                                          setIndex,
-                                        );
-                                      },
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          ),
-                                      decoration: InputDecoration(
-                                        labelText: 'Ağırlık ${inputUnit.label}',
-                                        helperText: kg == null
-                                            ? ' '
-                                            : '≈ ${inputUnit.other.formatWithUnit(kg)}',
-                                        helperStyle: const TextStyle(
-                                          fontSize: 10,
-                                        ),
-                                        helperMaxLines: 1,
-                                        isDense: true,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 12,
+                                child: TutorialTarget(
+                                  id: 'session.weight',
+                                  enabled: showTutorial && setIndex == 0,
+                                  child: ValueListenableBuilder(
+                                    valueListenable: weights[key]!,
+                                    builder: (context, _, _) {
+                                      final kg = weightsKg[key];
+                                      return TextField(
+                                        controller: weights[key],
+                                        textAlign: TextAlign.center,
+                                        onChanged: (text) {
+                                          final value = parseNumber(text);
+                                          weightsKg[key] = value == null
+                                              ? null
+                                              : inputUnit.toKg(value);
+                                          _queueSetSave(
+                                            db,
+                                            exercise.id,
+                                            setIndex,
+                                          );
+                                        },
+                                        keyboardType:
+                                            const TextInputType.numberWithOptions(
+                                              decimal: true,
                                             ),
-                                      ),
-                                    );
-                                  },
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              'Ağırlık ${inputUnit.label}',
+                                          helperText: kg == null
+                                              ? ' '
+                                              : '≈ ${inputUnit.other.formatWithUnit(kg)}',
+                                          helperStyle: const TextStyle(
+                                            fontSize: 10,
+                                          ),
+                                          helperMaxLines: 1,
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 12,
+                                              ),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               SizedBox(
                                 width: 58,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text(
-                                      'Öneri',
-                                      style: TextStyle(fontSize: 11),
-                                    ),
-                                    Text(
-                                      inputUnit.format(calculated),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                  ],
+                                child: TutorialTarget(
+                                  id: 'session.suggestion',
+                                  enabled: showTutorial && setIndex == 0,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'Öneri',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                      Text(
+                                        inputUnit.format(calculated),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -1950,51 +2054,55 @@ class HistoryPage extends ConsumerWidget {
                     DateFormat('d MMM y').format(newestSession)
                 ? DateFormat('d MMM y').format(oldestSession)
                 : '${DateFormat('d MMM y').format(oldestSession)} - ${DateFormat('d MMM y').format(newestSession)}';
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                initiallyExpanded: i == 0,
-                leading: const Icon(Icons.calendar_view_week),
-                title: Text(
-                  'Hafta $week',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                subtitle: Text(dateRange),
-                children: weekSessions.map((session) {
-                  return FutureBuilder<Workout?>(
-                    future:
-                        (db.select(db.workouts)
-                              ..where((w) => w.id.equals(session.workoutId)))
-                            .getSingleOrNull(),
-                    builder: (_, workoutSnapshot) {
-                      final workoutName =
-                          workoutSnapshot.data?.name ?? 'Workout';
-                      return ListTile(
-                        leading: const CircleAvatar(
-                          child: Icon(Icons.event_available),
-                        ),
-                        title: Text(
-                          '${DateFormat('d MMMM y • HH:mm').format(session.startedAt)} - $workoutName',
-                        ),
-                        subtitle: Text(
-                          session.completedAt == null
-                              ? 'Devam ediyor'
-                              : 'Tamamlandı',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => SessionDetailPage(
-                              profile: profile,
-                              session: session,
+            return TutorialTarget(
+              id: 'history.week',
+              enabled: i == 0,
+              child: Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ExpansionTile(
+                  initiallyExpanded: i == 0,
+                  leading: const Icon(Icons.calendar_view_week),
+                  title: Text(
+                    'Hafta $week',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(dateRange),
+                  children: weekSessions.map((session) {
+                    return FutureBuilder<Workout?>(
+                      future:
+                          (db.select(db.workouts)
+                                ..where((w) => w.id.equals(session.workoutId)))
+                              .getSingleOrNull(),
+                      builder: (_, workoutSnapshot) {
+                        final workoutName =
+                            workoutSnapshot.data?.name ?? 'Workout';
+                        return ListTile(
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.event_available),
+                          ),
+                          title: Text(
+                            '${DateFormat('d MMMM y • HH:mm').format(session.startedAt)} - $workoutName',
+                          ),
+                          subtitle: Text(
+                            session.completedAt == null
+                                ? 'Devam ediyor'
+                                : 'Tamamlandı',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => SessionDetailPage(
+                                profile: profile,
+                                session: session,
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  );
-                }).toList(),
+                        );
+                      },
+                    );
+                  }).toList(),
+                ),
               ),
             );
           },
@@ -2102,21 +2210,25 @@ class SessionDetailPage extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: outcomeColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              outcomeLabel,
-                              style: TextStyle(
-                                color: outcomeColor,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
+                          TutorialTarget(
+                            id: 'sessionDetail.outcome',
+                            enabled: i == 0,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: outcomeColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                outcomeLabel,
+                                style: TextStyle(
+                                  color: outcomeColor,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                           ),
@@ -2221,45 +2333,60 @@ class BackupPage extends ConsumerWidget {
             ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.file_download),
-            title: const Text('Excel dışa aktar'),
-            subtitle: const Text(
-              'Profil, workout, hareket, kurallar ve geçmiş',
+        TutorialTarget(
+          id: 'backup.export',
+          child: Card(
+            child: ListTile(
+              leading: const Icon(Icons.file_download),
+              title: const Text('Excel dışa aktar'),
+              subtitle: const Text(
+                'Profil, workout, hareket, kurallar ve geçmiş',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Excel dosyası oluşturuluyor...'),
+                  ),
+                );
+                await _exportProfile(db, profile, context);
+              },
             ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Excel dosyası oluşturuluyor...')),
-              );
-              await _exportProfile(db, profile, context);
-            },
           ),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.file_upload),
-            title: const Text('Excel içe aktar'),
-            subtitle: const Text('Dosyayı doğrula ve önizle'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              await _importProfile(context, db, profile);
-            },
+        TutorialTarget(
+          id: 'backup.import',
+          child: Card(
+            child: ListTile(
+              leading: const Icon(Icons.file_upload),
+              title: const Text('Excel içe aktar'),
+              subtitle: const Text('Dosyayı doğrula ve önizle'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await _importProfile(context, db, profile);
+              },
+            ),
           ),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.storage),
-            title: const Text('Yerel SQLite yedeği'),
-            subtitle: const Text('Veritabanının güvenli kopyasını dışa aktar'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('SQLite yedeği hazırlanıyor...')),
-              );
-              await _exportSqliteBackup(db, context);
-            },
+        TutorialTarget(
+          id: 'backup.sqlite',
+          child: Card(
+            child: ListTile(
+              leading: const Icon(Icons.storage),
+              title: const Text('Yerel SQLite yedeği'),
+              subtitle: const Text(
+                'Veritabanının güvenli kopyasını dışa aktar',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('SQLite yedeği hazırlanıyor...'),
+                  ),
+                );
+                await _exportSqliteBackup(db, context);
+              },
+            ),
           ),
         ),
       ],
@@ -2285,105 +2412,126 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Ağırlık birimi',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '"${widget.profile.name}" profili için kurallar, antrenman, geçmiş ve Excel bu birimde gösterilir. Kayıtlı ağırlıklar değişmez.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<WeightUnit>(
-                      segments: const [
-                        ButtonSegment(
-                          value: WeightUnit.kg,
-                          label: Text('Kilogram (kg)'),
-                        ),
-                        ButtonSegment(
-                          value: WeightUnit.lb,
-                          label: Text('Pound (lb)'),
-                        ),
-                      ],
-                      selected: {unit},
-                      onSelectionChanged: (selection) async {
-                        await ref
-                            .read(databaseProvider)
-                            .setProfileWeightUnit(
-                              widget.profile.id,
-                              selection.single,
-                            );
-                        if (mounted) setState(() => unit = selection.single);
-                      },
+          TutorialTarget(
+            id: 'settings.unit',
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ağırlık birimi',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      '"${widget.profile.name}" profili için kurallar, antrenman, geçmiş ve Excel bu birimde gösterilir. Kayıtlı ağırlıklar değişmez.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<WeightUnit>(
+                        segments: const [
+                          ButtonSegment(
+                            value: WeightUnit.kg,
+                            label: Text('Kilogram (kg)'),
+                          ),
+                          ButtonSegment(
+                            value: WeightUnit.lb,
+                            label: Text('Pound (lb)'),
+                          ),
+                        ],
+                        selected: {unit},
+                        onSelectionChanged: (selection) async {
+                          await ref
+                              .read(databaseProvider)
+                              .setProfileWeightUnit(
+                                widget.profile.id,
+                                selection.single,
+                              );
+                          if (mounted) setState(() => unit = selection.single);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.folder_open),
-              title: const Text('Excel klasörü'),
-              subtitle: const Text(
-                'Excel dosyaları ve otomatik yedekler seçilen klasörde (örn. Fitness Tracker) profil adlı alt klasöre kaydedilir',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                if (!Platform.isAndroid) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Klasör seçimi Android cihazlarda kullanılabilir',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-                try {
-                  final canChoose = await _fileAccessChannel.invokeMethod<bool>(
-                    'canChooseBackupDirectory',
-                  );
-                  if (canChoose != true) {
-                    if (!context.mounted) return;
+          TutorialTarget(
+            id: 'settings.folder',
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.folder_open),
+                title: const Text('Excel klasörü'),
+                subtitle: const Text(
+                  'Excel dosyaları ve otomatik yedekler seçilen klasörde (örn. Fitness Tracker) profil adlı alt klasöre kaydedilir',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  if (!Platform.isAndroid) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
-                          'Klasör seçici bulunamadı. Telefonun "Dosyalar" sistem uygulaması kapalı olabilir; o zamana kadar Excel dosyaları Downloads/FitnessTracker altına kaydedilir.',
+                          'Klasör seçimi Android cihazlarda kullanılabilir',
                         ),
                       ),
                     );
                     return;
                   }
-                  final uri = await _fileAccessChannel.invokeMethod<String>(
-                    'chooseBackupDirectory',
-                  );
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        uri == null
-                            ? 'Klasör seçimi iptal edildi'
-                            : 'Excel klasörü kaydedildi',
+                  try {
+                    final canChoose = await _fileAccessChannel
+                        .invokeMethod<bool>('canChooseBackupDirectory');
+                    if (canChoose != true) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Klasör seçici bulunamadı. Telefonun "Dosyalar" sistem uygulaması kapalı olabilir; o zamana kadar Excel dosyaları Downloads/FitnessTracker altına kaydedilir.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    final uri = await _fileAccessChannel.invokeMethod<String>(
+                      'chooseBackupDirectory',
+                    );
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          uri == null
+                              ? 'Klasör seçimi iptal edildi'
+                              : 'Excel klasörü kaydedildi',
+                        ),
                       ),
-                    ),
-                  );
-                } catch (error) {
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Klasör seçilemedi: $error')),
-                  );
-                }
-              },
+                    );
+                  } catch (error) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Klasör seçilemedi: $error')),
+                    );
+                  }
+                },
+              ),
+            ),
+          ),
+          TutorialTarget(
+            id: 'settings.replay',
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.school_outlined),
+                title: const Text('Tutorial\'ı tekrar göster'),
+                subtitle: const Text('Sayfalardaki ipuçları baştan gösterilir'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final navigator = Navigator.of(context);
+                  await TutorialHost.maybeOf(context)?.restart();
+                  navigator.popUntil((route) => route.isFirst);
+                },
+              ),
             ),
           ),
           Card(
