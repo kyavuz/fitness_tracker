@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -529,17 +530,34 @@ class AppDatabase extends _$AppDatabase {
       workoutExercises,
     )..where((t) => t.workoutId.equals(workoutId))).get();
     if (existing.any((link) => link.exerciseId == exerciseId)) return;
-    final count = await (select(
-      workoutExercises,
-    )..where((t) => t.workoutId.equals(workoutId))).get();
+    // Not the count: removing an exercise leaves a gap in the order.
+    final next = existing.fold(0, (n, link) => max(n, link.sortOrder + 1));
     await into(workoutExercises).insert(
       WorkoutExercisesCompanion.insert(
         workoutId: workoutId,
         exerciseId: exerciseId,
-        sortOrder: Value(count.length),
+        sortOrder: Value(next),
       ),
     );
   }
+
+  /// The exercises of a workout, in the order the user arranged them.
+  SimpleSelectStatement<$WorkoutExercisesTable, WorkoutExercise>
+  orderedWorkoutExercises(int workoutId) => select(workoutExercises)
+    ..where((link) => link.workoutId.equals(workoutId))
+    ..orderBy([
+      (link) => OrderingTerm.asc(link.sortOrder),
+      (link) => OrderingTerm.asc(link.id),
+    ]);
+
+  Future<void> reorderWorkoutExercises(List<int> linkIds) =>
+      transaction(() async {
+        for (var i = 0; i < linkIds.length; i++) {
+          await (update(workoutExercises)
+                ..where((link) => link.id.equals(linkIds[i])))
+              .write(WorkoutExercisesCompanion(sortOrder: Value(i)));
+        }
+      });
 
   Future<void> updateSessionExerciseComment({
     required int sessionId,
@@ -648,9 +666,7 @@ class AppDatabase extends _$AppDatabase {
       profileId: profileId,
       startedAt: now,
     );
-    final links = await (select(
-      workoutExercises,
-    )..where((link) => link.workoutId.equals(workoutId))).get();
+    final links = await orderedWorkoutExercises(workoutId).get();
     final setLogs =
         <
           ({
@@ -936,6 +952,11 @@ class AppDatabase extends _$AppDatabase {
   Future<ExerciseRule?> ruleForExercise(int exerciseId) async => (await (select(
     exerciseRules,
   )..where((r) => r.exerciseId.equals(exerciseId))).get()).firstOrNull;
+
+  Stream<ExerciseRule?> watchRuleForExercise(int exerciseId) =>
+      (select(exerciseRules)..where((r) => r.exerciseId.equals(exerciseId)))
+          .watch()
+          .map((rules) => rules.firstOrNull);
 
   Future<double> calculatedWeightFor(int exerciseId) async {
     final rule = await ruleForExercise(exerciseId);

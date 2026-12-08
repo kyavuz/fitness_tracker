@@ -499,8 +499,8 @@ class ExercisesPage extends ConsumerWidget {
                     child: Icon(Icons.sports_gymnastics),
                   ),
                   title: Text(exercise.name),
-                  subtitle: FutureBuilder<ExerciseRule?>(
-                    future: db.ruleForExercise(exercise.id),
+                  subtitle: StreamBuilder<ExerciseRule?>(
+                    stream: db.watchRuleForExercise(exercise.id),
                     builder: (_, ruleSnapshot) {
                       final rule = ruleSnapshot.data;
                       if (rule == null) {
@@ -878,11 +878,22 @@ class WorkoutDetailPage extends ConsumerStatefulWidget {
 }
 
 class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
+  /// The order just dragged to, shown while it is being saved.
+  List<int> _draggedOrder = const [];
+
+  List<WorkoutExercise> _inDraggedOrder(List<WorkoutExercise> links) {
+    final byId = {for (final link in links) link.id: link};
+    if (_draggedOrder.length != byId.length ||
+        !_draggedOrder.every(byId.containsKey)) {
+      return links;
+    }
+    return [for (final id in _draggedOrder) byId[id]!];
+  }
+
   @override
   Widget build(BuildContext context) {
     final db = ref.watch(databaseProvider);
-    final links = (db.select(db.workoutExercises)
-      ..where((w) => w.workoutId.equals(widget.workout.id)));
+    final links = db.orderedWorkoutExercises(widget.workout.id);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.workout.name),
@@ -917,7 +928,7 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
       body: StreamBuilder<List<WorkoutExercise>>(
         stream: links.watch(),
         builder: (context, snapshot) {
-          final items = snapshot.data ?? [];
+          final items = _inDraggedOrder(snapshot.data ?? []);
           return Column(
             children: [
               Expanded(
@@ -926,7 +937,13 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                     : ReorderableListView.builder(
                         padding: const EdgeInsets.all(12),
                         itemCount: items.length,
-                        onReorder: (oldIndex, newIndex) async {},
+                        onReorder: (oldIndex, newIndex) {
+                          final ids = [for (final link in items) link.id];
+                          if (newIndex > oldIndex) newIndex--;
+                          ids.insert(newIndex, ids.removeAt(oldIndex));
+                          setState(() => _draggedOrder = ids);
+                          db.reorderWorkoutExercises(ids);
+                        },
                         itemBuilder: (_, i) {
                           final link = items[i];
                           return FutureBuilder<Exercise?>(
@@ -946,8 +963,10 @@ class _WorkoutDetailPageState extends ConsumerState<WorkoutDetailPage> {
                                 key: ValueKey(link.id),
                                 child: ListTile(
                                   title: Text(exercise.name),
-                                  subtitle: FutureBuilder<ExerciseRule?>(
-                                    future: db.ruleForExercise(exercise.id),
+                                  subtitle: StreamBuilder<ExerciseRule?>(
+                                    stream: db.watchRuleForExercise(
+                                      exercise.id,
+                                    ),
                                     builder: (_, ruleSnapshot) {
                                       final rule = ruleSnapshot.data;
                                       if (rule == null) {
@@ -1434,8 +1453,7 @@ class _SessionPageState extends ConsumerState<SessionPage>
   @override
   Widget build(BuildContext context) {
     final db = ref.watch(databaseProvider);
-    final linksQuery = db.select(db.workoutExercises)
-      ..where((l) => l.workoutId.equals(widget.workout.id));
+    final linksQuery = db.orderedWorkoutExercises(widget.workout.id);
     return PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, _) {
