@@ -3,6 +3,18 @@
 An Android-focused fitness app built with Flutter. It lets users create
 workout programs for multiple profiles and track their progress.
 
+## Screenshots
+
+The app's interface is in Turkish. The data shown is sample data.
+
+| Weekly workouts | Logging a workout | Muscle load of the program |
+| :---: | :---: | :---: |
+| <img src="docs/images/01_workouts.png" width="240" alt="Weekly workouts"> | <img src="docs/images/02_session.png" width="240" alt="Logging a workout"> | <img src="docs/images/03_program_muscles.png" width="240" alt="Muscle load of the program"> |
+
+| Exercises and rules | Muscles of an exercise | History by week |
+| :---: | :---: | :---: |
+| <img src="docs/images/04_exercises.png" width="240" alt="Exercises and rules"> | <img src="docs/images/05_exercise_muscles.png" width="240" alt="Muscles of an exercise"> | <img src="docs/images/06_history.png" width="240" alt="History by week"> |
+
 ## Features
 
 - Select a profile each time the app opens and switch between profiles.
